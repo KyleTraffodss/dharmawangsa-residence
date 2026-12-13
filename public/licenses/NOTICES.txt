@@ -1,0 +1,11 @@
+Dharmawangsa Residence is a private original game project.
+Reference boards are not included in the served build.
+
+Three.js r180 • Copyright Three.js Authors • MIT (three-MIT.txt).
+Rapier 0.19.3 JS/WASM • Dimforge contributors • Apache-2.0 (rapier-Apache-2.0.txt).
+Texture derivatives from Poly Haven CC0 1.0 collections are listed below:
+wood_table_001, white_marble, rough_linen, grey_roof_01, leafy_grass,
+clean_asphalt, concrete_pavement_02. Original images and modification
+history are recorded in the owner-private source ASSET_REGISTER.csv.
+https://polyhaven.com/license
+PBR textures do not imply endorsement by any original contributor.

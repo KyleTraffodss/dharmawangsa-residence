@@ -1,0 +1,146 @@
+{
+  "step_stone_0": {
+    "start": 0.04,
+    "duration": 0.4
+  },
+  "step_stone_1": {
+    "start": 0.52,
+    "duration": 0.4
+  },
+  "step_stone_2": {
+    "start": 1.0,
+    "duration": 0.4
+  },
+  "step_tile_0": {
+    "start": 1.48,
+    "duration": 0.4
+  },
+  "step_tile_1": {
+    "start": 1.96,
+    "duration": 0.4
+  },
+  "step_tile_2": {
+    "start": 2.44,
+    "duration": 0.4
+  },
+  "step_wood_0": {
+    "start": 2.92,
+    "duration": 0.4
+  },
+  "step_wood_1": {
+    "start": 3.4,
+    "duration": 0.4
+  },
+  "step_wood_2": {
+    "start": 3.88,
+    "duration": 0.4
+  },
+  "step_grass_0": {
+    "start": 4.36,
+    "duration": 0.4
+  },
+  "step_grass_1": {
+    "start": 4.84,
+    "duration": 0.4
+  },
+  "step_grass_2": {
+    "start": 5.32,
+    "duration": 0.4
+  },
+  "step_wet_0": {
+    "start": 5.8,
+    "duration": 0.4
+  },
+  "step_wet_1": {
+    "start": 6.28,
+    "duration": 0.4
+  },
+  "step_wet_2": {
+    "start": 6.76,
+    "duration": 0.4
+  },
+  "step_water_0": {
+    "start": 7.24,
+    "duration": 0.4
+  },
+  "step_water_1": {
+    "start": 7.72,
+    "duration": 0.4
+  },
+  "step_water_2": {
+    "start": 8.2,
+    "duration": 0.4
+  },
+  "switch": {
+    "start": 8.68,
+    "duration": 0.24
+  },
+  "ui": {
+    "start": 9.0,
+    "duration": 0.24
+  },
+  "block": {
+    "start": 9.32,
+    "duration": 0.24
+  },
+  "pick": {
+    "start": 9.64,
+    "duration": 0.24
+  },
+  "tap": {
+    "start": 9.96,
+    "duration": 0.51
+  },
+  "drop": {
+    "start": 10.55,
+    "duration": 0.51
+  },
+  "metal": {
+    "start": 11.14,
+    "duration": 0.51
+  },
+  "glass": {
+    "start": 11.73,
+    "duration": 0.51
+  },
+  "cloth": {
+    "start": 12.32,
+    "duration": 0.51
+  },
+  "close": {
+    "start": 12.91,
+    "duration": 0.51
+  },
+  "hinge": {
+    "start": 13.5,
+    "duration": 0.84
+  },
+  "slider": {
+    "start": 14.42,
+    "duration": 0.84
+  },
+  "fabric": {
+    "start": 15.34,
+    "duration": 0.84
+  },
+  "splash": {
+    "start": 16.26,
+    "duration": 0.84
+  },
+  "bell": {
+    "start": 17.18,
+    "duration": 1.54
+  },
+  "done": {
+    "start": 18.8,
+    "duration": 1.54
+  },
+  "bird": {
+    "start": 20.42,
+    "duration": 1.54
+  },
+  "garage": {
+    "start": 22.04,
+    "duration": 1.04
+  }
+}

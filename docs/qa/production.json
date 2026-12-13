@@ -1,0 +1,319 @@
+{
+  "method": "Per-file digests, private image equality, pinned dependencies, public rights join, authored source scan. Not an external security audit or browser/GPU result.",
+  "machine": {
+    "os": "linux",
+    "arch": "x64",
+    "node": "v24.24.0",
+    "npm": "11.21.3"
+  },
+  "buildHashAlgorithm": "SHA-256 over sorted lines: hex SHA-256 + two spaces + POSIX relative path + LF for each dist/ file.",
+  "sizeMethod": "Total bytes and gzip level 6 per file summed across entire dist. Not a cold-cache transfer measurement.",
+  "source": {
+    "checked": 34
+  },
+  "pins": {
+    "direct": {
+      "three": "0.180.0",
+      "@dimforge/rapier3d-compat": "0.19.3",
+      "@types/three": "0.180.0",
+      "typescript": "5.9.3",
+      "vite": "7.3.8"
+    },
+    "entries": 75,
+    "lockSHA256": "fdb6fc7a4321cc3e9b64e1bc84fe45b32af637a9e994b54692ead46543c080dc"
+  },
+  "assets": {
+    "checked": 41,
+    "models": {
+      "assets/architecture/residence.glb": {
+        "sceneNodes": 1473,
+        "named": 1473,
+        "metadata": 1473,
+        "uniqueMeshes": 1430,
+        "instances": 1430,
+        "sceneTriangles": 25364,
+        "primitives": 1430,
+        "normals": 1430,
+        "uv0": 1430,
+        "uv1": 1430,
+        "material": 1430
+      },
+      "assets/interior/furniture.glb": {
+        "sceneNodes": 94,
+        "named": 94,
+        "metadata": 94,
+        "uniqueMeshes": 67,
+        "instances": 67,
+        "sceneTriangles": 34482,
+        "primitives": 67,
+        "normals": 67,
+        "uv0": 67,
+        "uv1": 67,
+        "material": 67
+      }
+    }
+  },
+  "editableExports": {},
+  "rights": {
+    "registerRows": 78,
+    "filesMatched": 38,
+    "unmatched": 0,
+    "noticesCheckedSeparately": [
+      "licenses/NOTICES.txt",
+      "licenses/three-MIT.txt",
+      "licenses/rapier-Apache-2.0.txt"
+    ]
+  },
+  "dist": {
+    "files": [
+      {
+        "path": "assets/architecture/residence.glb",
+        "bytes": 3683772,
+        "sha256": "06ab730644721c7152d981965c741608b9fa8a95e80ad98aebfbbbf093daad2e"
+      },
+      {
+        "path": "assets/audio/foley.flac",
+        "bytes": 429678,
+        "sha256": "6dcf8c45581458bbf2e6d52abbe351649d5b1cd888cc19f99298d82c4c6a78d7"
+      },
+      {
+        "path": "assets/audio/foley.json",
+        "bytes": 2188,
+        "sha256": "dd6979fe8bd801c80fc60cc5d681a963cb0dc67ba80eedd2da041cff701ae049"
+      },
+      {
+        "path": "assets/audio/garden.flac",
+        "bytes": 2584741,
+        "sha256": "d9cff80c7043bf4d83f793adf0908e0e1a50e8585c9c2ce82c7e0f13f0eb1c4c"
+      },
+      {
+        "path": "assets/audio/garden.json",
+        "bytes": 296,
+        "sha256": "6e7175fb4b106b5fcb94701e1b97db36a9ab4e978ad2d74ffb5435aee7b5705f"
+      },
+      {
+        "path": "assets/audio/home.flac",
+        "bytes": 1534612,
+        "sha256": "6c810dd2dc38f9f6824fa2ac4db6b35e091bdc88cacf28bbd93080f4df34d2c0"
+      },
+      {
+        "path": "assets/audio/home.json",
+        "bytes": 637,
+        "sha256": "acd609a9f4ed8b327c84c1fc415287277fabe632c8a146ff326d61f024a632b3"
+      },
+      {
+        "path": "assets/environment/asphalt-color.webp",
+        "bytes": 92126,
+        "sha256": "48ef463f7aa269b042dedf45d11d1ee1ca600a0b03b6f88476678556f8f0e1cf"
+      },
+      {
+        "path": "assets/environment/asphalt-normal.webp",
+        "bytes": 11286,
+        "sha256": "45324b1e2f92e81f8ea61f456b2b6ee70a8686e9f991dcfc6df4f2f4dc9c84a8"
+      },
+      {
+        "path": "assets/environment/asphalt-rough.webp",
+        "bytes": 10692,
+        "sha256": "f8f229aaf6b35173d07bcb206913b8c533c6b9d205c9d6d51d4adee28e3ba0aa"
+      },
+      {
+        "path": "assets/environment/grass-color.webp",
+        "bytes": 555202,
+        "sha256": "0afedcca83bed999715e8df285bc8b96b8a4b02518311f3bc7c8a9c0f608841a"
+      },
+      {
+        "path": "assets/environment/grass-normal.webp",
+        "bytes": 139080,
+        "sha256": "94908bbfb6c313b2cdb92819c00d438cfaae948c1a79ac9134ead0e716c5602c"
+      },
+      {
+        "path": "assets/environment/grass-rough.webp",
+        "bytes": 12086,
+        "sha256": "c60e9f8ae96b63c0cac36016d56a3f41a9c60c37545148892e0b23731d6ebf37"
+      },
+      {
+        "path": "assets/environment/limestone-color.webp",
+        "bytes": 129238,
+        "sha256": "5e4edd31eb9442ea6984911efff9f2dcd2b16801bce1eb00509dddd8865b618c"
+      },
+      {
+        "path": "assets/environment/limestone-normal.webp",
+        "bytes": 21680,
+        "sha256": "50c54311fbf38e6e045b668f9a049f30833379f2d5773730fab4e312ea900732"
+      },
+      {
+        "path": "assets/environment/limestone-rough.webp",
+        "bytes": 5850,
+        "sha256": "e78cca69f213a87c4dd67ba58a15c3d3a0895d85ab6a32eb639e876069da1cc9"
+      },
+      {
+        "path": "assets/environment/linen-color.webp",
+        "bytes": 50310,
+        "sha256": "2c000687bef3230cc4e56315e226bd808522dc1c4f24babb5a63388003d62c2b"
+      },
+      {
+        "path": "assets/environment/linen-normal.webp",
+        "bytes": 43854,
+        "sha256": "9e0b6b704f6f33be1a02a0cdb00ccbedd0cfc8759163298404db71c50b79992f"
+      },
+      {
+        "path": "assets/environment/linen-rough.webp",
+        "bytes": 7876,
+        "sha256": "49a6c20d73d5b82759a06b784188ceff7e8b9ffa8bba0d976c88e022e8f6abbe"
+      },
+      {
+        "path": "assets/environment/marble-color.webp",
+        "bytes": 61322,
+        "sha256": "10d468500a8462b0d2a4d5ecacfd15a931bc861d1afb3cec0212234155cde52c"
+      },
+      {
+        "path": "assets/environment/marble-normal.webp",
+        "bytes": 1746,
+        "sha256": "87808a6acd178a8a5eb25255f2d7054be8c67b9069ac065ceaff6a66468057fc"
+      },
+      {
+        "path": "assets/environment/marble-rough.webp",
+        "bytes": 8686,
+        "sha256": "003482327e667d4c745f0a7e9c212ecf22cc0a386d62008513f8ad24a10b0aba"
+      },
+      {
+        "path": "assets/environment/paver-color.webp",
+        "bytes": 454578,
+        "sha256": "2f0f98cb5ec3067fc977432dba3f260167850179aae8da74576c4703cd290d29"
+      },
+      {
+        "path": "assets/environment/paver-normal.webp",
+        "bytes": 82188,
+        "sha256": "d9778e8c1450ce6dce38929af09b23a1c3c3fe81df5350413b089b13831b82b9"
+      },
+      {
+        "path": "assets/environment/paver-rough.webp",
+        "bytes": 10172,
+        "sha256": "f2750de16a26dd3294ec5ffff864004864809ef4bf5403ef98b4ed2b5404ed83"
+      },
+      {
+        "path": "assets/environment/roof-color.webp",
+        "bytes": 182782,
+        "sha256": "ce01511b34e017714ee46004e5ef445902ff635db1ce2f67fb83cb5f6b86ddb7"
+      },
+      {
+        "path": "assets/environment/roof-normal.webp",
+        "bytes": 76872,
+        "sha256": "d6a8ecac4e380e23f3f660ccc29d6b38f069ae958f243fa619037077bda11a45"
+      },
+      {
+        "path": "assets/environment/roof-rough.webp",
+        "bytes": 15300,
+        "sha256": "977facf99ebd2bee2f5d6aa8fdf2b712386d1cdcebb5598d05d88f28093036d8"
+      },
+      {
+        "path": "assets/environment/tile-color.webp",
+        "bytes": 23806,
+        "sha256": "0a259c1896e6a6757e957a037f80ffc909381045971bf0607e79cbf71459fae7"
+      },
+      {
+        "path": "assets/environment/tile-normal.webp",
+        "bytes": 31562,
+        "sha256": "f0ceeff7962e0bd3feca80a50ca7d6906915e55fe958664929d4fd18dfa40bf8"
+      },
+      {
+        "path": "assets/environment/tile-rough.webp",
+        "bytes": 5846,
+        "sha256": "d1e16b523be74fc465ceb1cd0022f0bd29dd076cf53561731b4d692565251e33"
+      },
+      {
+        "path": "assets/environment/travertine-color.webp",
+        "bytes": 130418,
+        "sha256": "58d5bda848a871d27a1f202a60409ca45795a5a97299673bb0a9f15b0e7bcc76"
+      },
+      {
+        "path": "assets/environment/travertine-normal.webp",
+        "bytes": 21428,
+        "sha256": "7b35fe08978d0f7679a1af20abf75edadc8f49d9c5a391dd0131391755eebd93"
+      },
+      {
+        "path": "assets/environment/travertine-rough.webp",
+        "bytes": 5796,
+        "sha256": "7eedb08b342dd0fab113e93458990aa87daf44b00726255d7dd8a64126ad56b3"
+      },
+      {
+        "path": "assets/environment/walnut-color.webp",
+        "bytes": 256550,
+        "sha256": "2ef3185786f9c73225464a875ddd16dd037725574491583d3b984a3ea32dc094"
+      },
+      {
+        "path": "assets/environment/walnut-normal.webp",
+        "bytes": 1766,
+        "sha256": "d187c666fcdb02fd3cdc05c992987e3823803545cb691c009c318c8d7c2243b6"
+      },
+      {
+        "path": "assets/environment/walnut-rough.webp",
+        "bytes": 10988,
+        "sha256": "736346ae6446694cc3e042f6d55b76da7ca4ace47da7a502fea0b216a259db3d"
+      },
+      {
+        "path": "assets/index-CTiH3IDP.css",
+        "bytes": 13272,
+        "sha256": "0c732c2be3a7bcd865e3a1086b4c29773b891447c5b977318e3060824548668d"
+      },
+      {
+        "path": "assets/index-XLWp24gX.js",
+        "bytes": 1531666,
+        "sha256": "558b94abaf2329cffc611c57b8e833ab6369fb9a26b34eee4c1b1428b5d5832c"
+      },
+      {
+        "path": "assets/interior/furniture.glb",
+        "bytes": 4421556,
+        "sha256": "0b8378c2f1249abd38f3bb328d2cb4e6d227d7dc18c3f743db560521737ca9df"
+      },
+      {
+        "path": "assets/rapier-DBjBuyhF.js",
+        "bytes": 2237380,
+        "sha256": "48d676dc3d074046ffd218cbadcc9455b971a3b355f402885de179ef229b9d51"
+      },
+      {
+        "path": "index.html",
+        "bytes": 620,
+        "sha256": "f4b09ff6e72d0672223c1d00a5e0288e12d208b1345b0393a1ce9c6fea7bff95"
+      },
+      {
+        "path": "licenses/NOTICES.txt",
+        "bytes": 653,
+        "sha256": "31d4a8402b426cb3889b949f21593a65c637e74c8337e2a810efc4a4ff380974"
+      },
+      {
+        "path": "licenses/rapier-Apache-2.0.txt",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "path": "licenses/three-MIT.txt",
+        "bytes": 1081,
+        "sha256": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601"
+      }
+    ],
+    "bytes": 18914596,
+    "sha256": "42d285dba323ba76b77a57f2ae23250929277274e8ede949a663f83de586ece4",
+    "gzipAllBytes": 9883922,
+    "publicFiles": 41,
+    "entryDependencies": [
+      "/assets/index-XLWp24gX.js",
+      "/assets/index-CTiH3IDP.css"
+    ]
+  },
+  "http": {
+    "files": 45,
+    "loopback": true,
+    "allHashesMatch": true
+  },
+  "reproduction": {
+    "commands": [
+      "npm ci --ignore-scripts --no-fund --no-audit --offline",
+      "npm run typecheck",
+      "npm test",
+      "npm run build"
+    ],
+    "sameSHA256": "42d285dba323ba76b77a57f2ae23250929277274e8ede949a663f83de586ece4",
+    "sameFiles": 45
+  }
+}

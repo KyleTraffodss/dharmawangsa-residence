@@ -1,0 +1,17 @@
+:root{font-family:system-ui,sans-serif;color:#f4eee2;background:#242421;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+/* One viewport for the renderer, HUD and touch hit geometry. Use the current
+   mobile toolbar height instead of sizing the scene against the largest vh. */
+#residence{position:fixed;inset:0;width:100%;height:100%;overflow:hidden}
+@supports(height:100dvh){#residence{height:100dvh}}
+#world,#interface{position:absolute;inset:0}
+#world{background:#666e59;overflow:hidden;touch-action:none;user-select:none}
+#world canvas{
+  position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;
+  touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+}
+/* The context-loss fallback and a hidden WebGL canvas can coexist. */
+#world canvas[hidden]{display:none}
+#interface{pointer-events:none}
+#interface > p{position:absolute;left:clamp(1.5rem,8vw,8rem);bottom:14%;padding:1rem;background:#242421}

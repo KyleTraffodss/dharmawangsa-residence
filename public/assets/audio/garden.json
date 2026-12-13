@@ -1,0 +1,22 @@
+{
+  "leaves": {
+    "start": 0.04,
+    "duration": 10.6
+  },
+  "insects": {
+    "start": 10.72,
+    "duration": 6.97
+  },
+  "rain": {
+    "start": 17.77,
+    "duration": 7.3
+  },
+  "roof": {
+    "start": 25.15,
+    "duration": 5.54
+  },
+  "pool": {
+    "start": 30.77,
+    "duration": 6.86
+  }
+}

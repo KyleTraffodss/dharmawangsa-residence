@@ -1,0 +1,46 @@
+{
+  "room": {
+    "start": 0.04,
+    "duration": 4.3
+  },
+  "machine": {
+    "start": 4.42,
+    "duration": 4.3
+  },
+  "pump": {
+    "start": 8.8,
+    "duration": 4.3
+  },
+  "engine": {
+    "start": 13.18,
+    "duration": 4.3
+  },
+  "fridge": {
+    "start": 17.56,
+    "duration": 4.3
+  },
+  "ac": {
+    "start": 21.94,
+    "duration": 4.3
+  },
+  "vacuum": {
+    "start": 26.32,
+    "duration": 4.3
+  },
+  "flow": {
+    "start": 30.7,
+    "duration": 4.3
+  },
+  "shower": {
+    "start": 35.08,
+    "duration": 4.3
+  },
+  "fire": {
+    "start": 39.46,
+    "duration": 4.3
+  },
+  "screen": {
+    "start": 43.84,
+    "duration": 8.16
+  }
+}

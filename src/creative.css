@@ -1,0 +1,49 @@
+/* A compact furniture workbench. No modal backdrop: keep the actual room,
+   camera drag plane and left thumbstick available throughout placement. */
+.d-creative-badge{color:var(--brass);font-weight:650}
+.d-creative-history,.d-creative-edit{
+  position:absolute;display:flex;align-items:center;
+  background:var(--glass);border-radius:3px;
+}
+.d-creative-history{top:var(--top);right:calc(var(--right) + 52px)}
+.d-ui .d-creative-history button{padding:0}
+.d-redo .d-icon{transform:scaleX(-1)}
+.d-creative-edit{
+  width:max-content;max-width:calc(100% - var(--left) - var(--right));
+  bottom:var(--bottom);left:50%;transform:translateX(-50%);
+  flex-direction:column;padding:.65em;gap:.5em;
+  font-size:.93em;pointer-events:auto;
+}
+.d-creative-readout{display:flex;align-items:baseline;justify-content:space-between;gap:1.3em;width:100%;padding:.1em .36em;min-width:0}
+.d-creative-readout strong{font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-creative-readout span{color:var(--brass);white-space:nowrap}
+.d-creative-error{width:100%;padding:0 .36em;color:#ffc19e}
+.d-creative-blocked{box-shadow:inset 0 2px #dda585}
+.d-creative-actions{display:flex;gap:.3em;max-width:100%;overflow-x:auto;overscroll-behavior:contain;touch-action:pan-x}
+.d-ui .d-creative-actions button{white-space:nowrap;flex-shrink:0;gap:.55em;padding:.34em .8em}
+.d-creative-actions .d-use kbd{background:none;color:inherit;border-color:#17181270}
+.d-creative-active .d-pad-group{display:none}
+.d-mobile .d-creative-edit{
+  bottom:calc(var(--bottom) + clamp(96px,20vmin,142px) + 18px);
+  font-size:clamp(13px,.91em,16px);padding:.46em;gap:.28em;
+}
+.d-mobile .d-creative-readout{gap:.7em}
+.d-mobile .d-creative-actions{gap:.12em}
+.d-mobile .d-creative-actions button{padding-inline:.58em}
+@media(max-width:560px){
+  .d-creative-badge~.d-room{display:none}
+  .d-ui .d-clock:has(.d-creative-badge){font-size:clamp(13px,.86em,16px);gap:.45em;padding-inline:.6em}
+  .d-mobile .d-creative-edit{width:calc(100% - var(--left) - var(--right))}
+  .d-mobile .d-creative-actions{width:100%}
+  .d-mobile .d-creative-actions button{flex:1 0 auto;padding-inline:.25em;font-size:clamp(13px,.94em,15px)}
+}
+@media(max-width:365px){
+  .d-creative-badge+.d-icon{display:none}
+}
+@media(orientation:landscape) and (min-width:500px){
+  .d-mobile .d-creative-edit{
+    left:calc(var(--left) + clamp(96px,20vmin,142px) + 24px);
+    right:var(--right);transform:none;margin-inline:auto;bottom:var(--bottom);
+    max-width:calc(100% - var(--left) - var(--right) - clamp(96px,20vmin,142px) - 24px)
+  }
+}
