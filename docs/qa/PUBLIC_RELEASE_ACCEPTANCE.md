@@ -18,3 +18,7 @@ FPS produksi ketika bergerak dan full-route pada revisi terbaru belum terverifik
 ## Menjalankan
 
 Dari root proyek, gunakan `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, lalu `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Buka `http://127.0.0.1:4173/`. VSync mengikuti peramban. Sajikan hanya `dist/` untuk hosting produksi. Lihat [panduan screenshot](SNAPSHOT_USAGE.md).
+
+## Pembaruan akses timur dan benturan geometri
+
+50 pohon asli diperiksa, 45 disesuaikan termasuk koreksi lanjutan di penghubung. Regresi memeriksa jarak pohon dari jalan, rumah, dan enam vila. Akses timur kini tersambung ke jalan asli sampai simpang, dengan batas fisik dan pengujian jalan kaki, mobil serta motor. Tanaman vila tetangga dan permukaan sofa Type C diperbaiki. 252/252 tes, typecheck, serta build produksi 108 modul (5,37 detik) lulus, exit 0. Pengujian browser terbaru belum dapat diverifikasi karena kanvas tidak tersedia saat visibilitas tersembunyi. Tidak ada klaim FPS/visual baru; hasil sesi sebelumnya hanya historis.

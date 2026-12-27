@@ -105,10 +105,16 @@ for(const kind of ['car','motor'])test('Native swept contacts reject parked vehi
  for(let i=0;i<240;i++){stepVehicle(moving,{forward:1},dt,scene,[parked]);safe(moving,scene,[parked]);}
  assert.ok(moving.position[2]<15,'never approached obstacle');
  assert.ok(moving.position[2]>parked.position[2]&&Math.abs(moving.speed)<.1,'passed through parked vehicle');
- // A real gate road points outward, so site/ground envelope must stop beyond the lintel.
+ // The former x115 edge became a real supported road. Drive continuously
+ // across it and stop against the visible eastern T-junction guard;
+ // the configured hull must neither cross it nor stop short of contact.
  const edge=fixture(kind,[108,0,22.4],-Math.PI/2);
- for(let i=0;i<240;i++){stepVehicle(edge,{forward:1},dt,scene,[]);safe(edge,scene);}
- assert.ok(edge.position[0]>109,'never approached site edge');
+ const guard=[...scene.around(153.85,22.4,.5)].find(b=>b.piece.collider&&b.piece.id.startsWith('estate.exit-guard.')&&b.min[0]>153);
+ assert.ok(guard,'missing solid east exit guard');
+ for(let i=0;i<540;i++){stepVehicle(edge,{forward:1},dt,scene,[]);safe(edge,scene);}
+ assert.ok(edge.position[0]>115,'old invisible site edge still blocks traffic');
+ const nose=edge.position[0]+vehicleDimensions(kind).length/2;
+ assert.ok(nose<=guard.min[0]+.001&&nose>guard.min[0]-.15,'vehicle did not reach or penetrated visible guard '+nose);
  assert.ok(Math.abs(edge.speed)<.1,'edge did not stop the vehicle');
  // Basin is an actual hole; deck is wood, deliberately not a driveable surface.
  const p=scene.world.pools.find(p=>p.id==='facility.pool');assert.ok(p);

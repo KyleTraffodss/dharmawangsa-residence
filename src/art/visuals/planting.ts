@@ -56,6 +56,72 @@ function plants(){
   for(const s of both)for(let k=0;k<10;k++){
     add(k%5===2?'kelapa':'kamboja',-20+k*4.51,0,s<0?-17.57-random()*2.13:27.17+random()*1.95,1.32+random()*(k%5===2?.36:1.28),true);
   }
+  // The enlarged legacy villas reuse lots that once held only flat scenery.
+  // Preserve the 50 deterministic trees, species, yaw and original two
+  // relocated road-regression trunks; move/reduce individual crowns using
+  // measured rendered vertex extents versus all real house and road hulls.
+  // Coordinates below are actual supported lawn roots; factors retain a
+  // mature canopy where it fits and make narrow villa-garden trees ornamental.
+  // Indices are seeded TREE order (not world piece indices).
+  const safeRoots:readonly (readonly [number,number,number,number]|null)[]=[
+    [-14.915,-0.027,7.89,0.85],
+    [15,-0.027,10.25,0.9],
+    [-14.92,-0.027,-5.85,0.9],
+    [11.23,-0.027,-11.672,0.75],
+    [2.4,-0.027,10.856,0.55],
+    [-15.45,-0.027,0.48,0.55],
+    [-8.21,-0.027,-11.391,0.5],
+    [15.467,-0.027,-10.156,0.55],
+    [-15.5,-0.027,14.5,0.55],
+    [15.25,-0.027,14.5,0.55],
+    [-18.337,0.001,-15.4,1],
+    [-16.5,0.001,-10,1],
+    [-23.5,0.001,-13,1],
+    [-19.5,0.001,4,1],
+    [-25.5,0.001,4,1],
+    [-18.64,0.001,5.5,1],
+    [-30.5,0.001,4,1],
+    [-15.5,-0.078,29,1],
+    [-15.5,-0.078,34,1],
+    null,
+    [18.5,-0.078,-15,1],
+    [21.5,-0.078,-12,1],
+    [16.5,-0.078,-3,0.9],
+    [19.5,-0.078,4,1],
+    [23.5,-0.078,4,0.7],
+    [28.5,-0.078,4,1],
+    [32.5,-0.078,8,0.8],
+    [24.4,-0.078,34,0.9],
+    [22.5,-0.078,29,0.7],
+    null,
+    [-21.5,0.001,-21,1],
+    [-12.5,-0.078,-15,1],
+    [-7.5,-0.078,-15,0.95],
+    [-2.5,-0.078,-16,0.95],
+    [2.5,-0.078,-16,1],
+    [7.5,-0.078,-16,0.8],
+    [7.5,-0.078,-34,0.95],
+    [12.5,-0.078,-16,0.9],
+    [24.5,-0.078,-15,1],
+    [29.5,-0.078,-15,1],
+    [-23.5,0.001,44,1],
+    [-11.5,-0.078,43,1],
+    [-10.98,-0.078,27.742,1],
+    [4.5,-0.078,30,0.8],
+    [3.5,-0.078,36,0.95],
+    [2.5,-0.078,44,1],
+    [9.5,-0.078,44,1],
+    [28.5,-0.078,38,1],
+    [30.5,-0.078,44,1],
+    [24.5,-0.078,42,0.95],
+  ];
+  const treeItems=items.filter(p=>isTree(p.species));
+  if(treeItems.length!==safeRoots.length)throw Error('Native tree clearance plan count drift');
+  for(const [i,p] of treeItems.entries()){
+    const adjustment=safeRoots[i];if(!adjustment)continue;
+    const [x,y,z,factor]=adjustment;
+    p.scale*=factor;p.base=[x,y+rootHeight[p.species]*p.scale,z];
+  }
   return items;
 }
 const flora=plants();

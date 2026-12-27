@@ -61,7 +61,7 @@ export function buildNativeGroundInteractions(world:World,kit:HomeKit,lot:Estate
     bind('washer','service','appliance','Mesin cuci','washer',[-5.12,.7,-8.085],
       select(['service-washer-front','detail-interior-washer-controls','detail-interior-washer-display']));
   }else{
-    seat('living',['sofa-base','sofa-back','sofa-arm-left','sofa-arm-right'],[-3.60,.62,-1.24],[-1.75,.10,-1.24],sign>0?-Math.PI/2:Math.PI/2);
+    seat('living',['sofa-base','sofa-back','sofa-arm-left','sofa-arm-right','sofa-arm-inlay-left','sofa-arm-inlay-right','sofa-seat-cushion-0','sofa-seat-cushion-1','sofa-seat-cushion-2','sofa-foot-0-0','sofa-foot-0-1','sofa-foot-1-0','sofa-foot-1-1'],[-3.60,.62,-1.24],[-1.75,.10,-1.24],sign>0?-Math.PI/2:Math.PI/2);
     seat('bedroom',['bed-base','bed-mattress','bed-headboard','bed-pillow','bed-throw'],[4.14,.82,-7.73],[3.03,.10,-7.20],sign>0?Math.PI/2:-Math.PI/2,true);
     screen([-5.27,1.28,-2.60],['media-panel']);
     tap('kitchen-tap','service',[-1.18,1.35,-8.59],select(['sink-faucet','sink-faucet-spout']));

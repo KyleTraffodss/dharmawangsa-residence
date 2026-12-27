@@ -35,6 +35,8 @@ export class SceneIndex {
   revision=0;
   private reach=REACH;
   private siteMin:V3=[-64,-2,-64];private siteMax:V3=[64,8,64];
+  private exitZones:Zone[]=[];
+  private mainSiteMaxX=64;
   private poolSteps:Box[]=[];
   private stairSkins:Box[]=[];
   private seatAccess=new Map<string,string>();
@@ -55,7 +57,9 @@ export class SceneIndex {
       position:along(stair.min,sub(stair.max,stair.min),.5),material:'oak',surface:'wood',collider:true
     }));
     const exterior=world.zones.filter(z=>z.id.startsWith('EXT_'));
+    this.exitZones=exterior.filter(z=>z.id==='EXT_ESTATE_EXIT'||z.id==='EXT_ESTATE_EXIT_T');
     if(exterior.length){
+      this.mainSiteMaxX=Math.max(...exterior.filter(z=>!this.exitZones.includes(z)).map(z=>z.max[0]));
       this.siteMin=[Math.min(...exterior.map(z=>z.min[0])),Math.min(-.1,...poolsOf(world).map(pool=>pool.min[1])),Math.min(...exterior.map(z=>z.min[2]))];
       this.siteMax=[Math.max(...exterior.map(z=>z.max[0])),Math.max(...this.zones.map(z=>z.floor))+4.1,Math.max(...exterior.map(z=>z.max[2]))];
     }
@@ -150,7 +154,8 @@ export class SceneIndex {
   }
   portableSafe([x,y,z]:V3):boolean{
     const floor=this.poolAt(x,z)?.min[1]??-.12;
-    return x>=this.siteMin[0]&&x<=this.siteMax[0]&&z>=this.siteMin[2]&&z<=this.siteMax[2]&&y>=floor&&y<=this.siteMax[1];
+    return x>=this.siteMin[0]&&x<=this.siteMax[0]&&z>=this.siteMin[2]&&z<=this.siteMax[2]&&y>=floor&&y<=this.siteMax[1]&&
+      (!this.exitZones.length||x<=this.mainSiteMaxX||this.exitZones.some(zone=>occupies(x,z,zone)));
   }
   keepInside(pos:V3):V3{
     return pos.map((n,i)=>clamp(n,this.siteMin[i]+.02,this.siteMax[i]-.02)) as V3;

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {buildWorld} from '../src/world/index.ts';
-import {ESTATE_LAYOUT} from '../src/world/estate.ts';
+import {ESTATE_LAYOUT,ESTATE_EXIT_LAYOUT} from '../src/world/estate.ts';
 import {ESTATE_CONTEXT,CONTEXT_PLAYABLE_BOUNDS,CONTEXT_NATIVE_LAWN_BOUNDS,CONTEXT_OUTER_BOUNDS} from '../src/world/estate-context.ts';
 import {setupEstateContext} from '../src/art/visuals/estate-context.ts';
 import {contextVillaGeometry} from '../src/art/visuals/estate-context-homes.ts';
@@ -55,18 +55,24 @@ test('Outer terrain joins actual native lawn and estate footprint without a miss
  // excavated basin covered by a new plane. Native lawn rectangles are actual mesh bounds.
  assert.ok(covers([...grass.map(terrainRect),...lawn.map(pieceRect),originalCore,site],outer),'terrain union contains a hole');
  const east=ESTATE_LAYOUT.roads.find(([id])=>id==='GATE')[1];
- assert.ok(roads.some(p=>{const r=terrainRect(p);return Math.abs(r[0]-east[1])<eps&&Math.abs(r[2]-east[2])<eps&&Math.abs(r[3]-east[3])<eps&&p.y===0;}),'east road visual continuation disconnected');
+ const connector=w.pieces.find(p=>p.id.startsWith('estate.exit-road.'));
+ const crossroad=w.pieces.find(p=>p.id.startsWith('estate.exit-crossroad.'));
+ assert.ok(connector&&crossroad,'native east connector/T missing');
+ pieceRect(connector).forEach((v,i)=>near(v,ESTATE_EXIT_LAYOUT.road[i],"native connector edge "+i)); assert.equal(east[1],ESTATE_EXIT_LAYOUT.road[0]);
+ pieceRect(crossroad).forEach((v,i)=>near(v,ESTATE_EXIT_LAYOUT.crossroad[i],"native crossroad edge "+i));
  assert.ok(!overlap(terrainRect(roads[0]),terrainRect(roads[1])),'coplanar asphalt overlap');
- roads.map(terrainRect).forEach((r,i)=>r.forEach((v,j)=>near(v,[[115,147,18.8,26],[147,154,-200,200]][i][j],'road junction '+i+' edge '+j)));
+ roads.map(terrainRect).forEach((r,i)=>r.forEach((v,j)=>near(v,[[147,154,-200,8],[147,154,37,200]][i][j],'road junction '+i+' edge '+j)));
+ assert.ok(covers([...roads.map(terrainRect),pieceRect(crossroad)],[147,154,-200,200]),'crossroad continuation contains a seam gap');
+ assert.ok(roads.every(p=>!overlap(terrainRect(p),pieceRect(connector))&&!overlap(terrainRect(p),pieceRect(crossroad))),'context/native coplanar asphalt overlap');
  for(const road of roads){assert.ok(road.width>0&&road.depth>0);near(road.y,0,'context asphalt elevation');assert.ok(!overlap(terrainRect(road),site),'context asphalt overlaps native estate');assert.ok(covers(grass.map(terrainRect),terrainRect(road)),'road extension floats above nonexistent soil');}
 });
 
 test('Context roofs, buildings and canopy envelopes stay outside unchanged native collision/interaction bounds',()=>{
- const w=buildWorld(),idx=new SceneIndex(w,{}),ext=w.zones.filter(z=>z.id.startsWith('EXT_'));
+ const w=buildWorld(),idx=new SceneIndex(w,{}),ext=w.zones.filter(z=>z.id.startsWith('EXT_')&&!z.id.startsWith('EXT_ESTATE_EXIT'));
  const site=[Math.min(...ext.map(z=>z.min[0])),Math.max(...ext.map(z=>z.max[0])),Math.min(...ext.map(z=>z.min[2])),Math.max(...ext.map(z=>z.max[2]))];
  assert.deepEqual(site,[-35,115,-42,70]);assert.deepEqual(CONTEXT_PLAYABLE_BOUNDS,site);
  assert.deepEqual(ESTATE_LAYOUT.bounds,[35,115,-42,70]);assert.deepEqual(w.spawn,[0,0,19]);
- assert.deepEqual(idx.keepInside([1e6,0,1e6]),[114.98,0,69.98]);
+ assert.ok(idx.portableSafe([130,0,22.4]));assert.ok(idx.portableSafe([150.5,0,12]));assert.ok(!idx.portableSafe([130,0,15]));
  assert.deepEqual(idx.keepInside([-1e6,0,-1e6]),[-34.98,0,-41.98]);
  const {buildings,trees}=ESTATE_CONTEXT,outer=[-250,350,-275,300];
  assert.equal(buildings.length,46);assert.equal(trees.length,57);
@@ -124,24 +130,28 @@ test('Real backdrop batches are deterministic, frustum-cullable and capped, with
   const shader={uniforms:{},fragmentShader:'#include <common>\n#include <fog_fragment>'};m.onBeforeCompile(shader,null);assert.match(shader.fragmentShader,/uEstateBackdropFar/);assert.match(shader.fragmentShader,/mix\(gl_FragColor\.rgb,fogColor,smoothstep/);return shader;
  });
  const nativeEnvelope=CONTEXT_PLAYABLE_BOUNDS,matrix=new T.Matrix4(),box=new T.Box3();
+ const corridors=[ESTATE_EXIT_LAYOUT.connector,ESTATE_EXIT_LAYOUT.crossroad],houseRects=ESTATE_CONTEXT.buildings.map(p=>{const a=Math.abs(Math.cos(p.rotation)),b=Math.abs(Math.sin(p.rotation)),x=(a*p.width+b*p.depth)/2,z=(b*p.width+a*p.depth)/2;return [p.x-x,p.x+x,p.z-z,p.z+z];});let crownChecks=0;
  for(const m of meshes(root).filter(m=>m instanceof T.InstancedMesh)){
   m.geometry.computeBoundingBox();
   for(let i=0;i<m.count;i++){
    m.getMatrixAt(i,matrix);box.copy(m.geometry.boundingBox).applyMatrix4(matrix).applyMatrix4(m.matrixWorld);
    const r=[box.min.x,box.max.x,box.min.z,box.max.z];assert.ok(!overlap(r,nativeEnvelope),'actual render instance inside playable envelope '+m.name+' '+i);
+   assert.ok(corridors.every(c=>!overlap(r,c)),'context overlaps native exit '+m.name+' '+i);
+   if(/trunk|crown/.test(m.name)){for(const q of houseRects){assert.ok(!overlap(r,q),'context crown intrudes into house '+m.name+' '+i);crownChecks++;}}
   }
  }
+ assert.equal(crownChecks,285*46);
  const total=triangleSum(meshes(root));
-  assert.equal(total,88152,'all 46 authored and furnished context homes');
+  assert.equal(total,88146,'all 46 authored and furnished context homes');
   assert.ok(total<=90000,'explicit all-details context CPU budget '+total);
   camera.position.set(112,2,22);camera.far=95;
   first.update(camera,'low');shaders.forEach(s=>assert.equal(s.uniforms.uEstateBackdropFar.value,95));
   assert.ok(meshes(terrain,true).length>0&&meshes(base,true).length===instances.length&&meshes(detail,true).length===0,'Low lost horizon or renders detail');
   const low=meshes(root,true),lowTris=triangleSum(low);const lowPlain=low.filter(m=>!(m instanceof T.InstancedMesh)).length,lowInstances=low.filter(m=>m instanceof T.InstancedMesh).reduce((n,m)=>n+m.count,0);assert.equal(lowPlain,8);assert.equal(lowInstances,263);assert.equal(lowPlain+lowInstances,271);
-  assert.equal(low.length,37,'Low context batch count');assert.equal(lowTris,14080,'Low styled villa/proxy geometry');assert.ok(low.length<=50&&lowTris<=15000,'Low CPU mesh/triangle budget '+low.length+'/'+lowTris);
+  assert.equal(low.length,37,'Low context batch count');assert.equal(lowTris,14074,'Low styled villa/proxy geometry');assert.ok(low.length<=50&&lowTris<=15000,'Low CPU mesh/triangle budget '+low.length+'/'+lowTris);
   camera.far=190;first.update(camera,'high');shaders.forEach(s=>assert.equal(s.uniforms.uEstateBackdropFar.value,190));
   const high=meshes(root,true);const highPlain=high.filter(m=>!(m instanceof T.InstancedMesh)).length,highInstances=high.filter(m=>m instanceof T.InstancedMesh).reduce((n,m)=>n+m.count,0);assert.equal(highPlain,18);assert.equal(highInstances,327);assert.equal(highPlain+highInstances,345);
-  assert.equal(high.length,50,'High context batch count');assert.equal(triangleSum(high),31908,'High gate-area geometry');
+  assert.equal(high.length,50,'High context batch count');assert.equal(triangleSum(high),31902,'High gate-area geometry');
   assert.ok(meshes(detail,true).length<meshes(detail).length&&meshes(detail,true).length>0&&high.length>low.length&&triangleSum(high)>lowTris&&high.length<=67&&triangleSum(high)<=40000,'High nearby LOD/count budget');
   const activeSeeds=new Set(high.filter(m=>m.name.startsWith('Context villa furnished')).flatMap(m=>m.userData.homeSeeds));assert.equal(activeSeeds.size,9);
   for(const m of instances.filter(m=>m.name.startsWith('Context villa proxy')))for(const [i,seed] of m.userData.homeSeeds.entries()){m.getMatrixAt(i,matrix);assert.equal(Math.abs(matrix.determinant())<1e-9,activeSeeds.has(seed),'proxy/detail overlap '+seed);}

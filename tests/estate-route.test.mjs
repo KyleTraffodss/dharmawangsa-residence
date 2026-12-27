@@ -4,6 +4,7 @@ import {buildWorld} from '../src/world/index.ts';
 import {defaults} from '../src/contract.ts';
 import {SceneIndex, RADIUS, STEP} from '../src/game/scene.ts';
 import {Walker} from '../src/game/player.ts';
+import {stepVehicle,parkedPoseSafe} from '../src/game/vehicles.ts';
 
 test('Actual spawn can continuously walk east through the connector, gate and plot, then return home',()=>{
   const world=buildWorld();
@@ -55,6 +56,14 @@ test('Actual spawn can continuously walk east through the connector, gate and pl
   advance(112.5,22,'EXT_ESTATE_ROAD_GATE');
   const gate=world.zones.find(z=>z.id==='EXT_ESTATE_GATE');
   assert.ok(gate && pos[0]>=gate.min[0] && pos[0]<=gate.max[0] && pos[2]>=gate.min[2] && pos[2]<=gate.max[2], 'gate opening not reached');
+  advance(130,22,'EXT_ESTATE_EXIT');
+  advance(150.5,22,'EXT_ESTATE_EXIT_T');
+  advance(150.5,34,'EXT_ESTATE_EXIT_T');
+  for(let i=0;i<240;i++)walker.tick({forward:-1},dt,defaults,'clear');
+  assert.ok(pos[2]<36.7 && pos[2]>36,'visible exit barrier failed '+pos);
+  assert.ok(walker.player.grounded);
+  advance(150.5,22,'EXT_ESTATE_EXIT_T');
+  advance(112.5,22,'EXT_ESTATE_ROAD_GATE');
   advance(102.5,22,'EXT_ESTATE_ROAD_EAST');
   advance(102.5,-28.5,'EXT_ESTATE_ROAD_EAST');
   advance(61.5,-28.5,'EXT_ESTATE_ROAD_NORTH');
@@ -65,4 +74,27 @@ test('Actual spawn can continuously walk east through the connector, gate and pl
   advance(45.5,22,'EXT_ESTATE_ROAD_WEST');
   advance(0,22,'EXT_STREET');
   advance(0,19,'EXT_STREET');
+});
+
+
+test('Car and motor use the exit asphalt and steer at the T, while unsupported scenery remains outside',()=>{
+  const world=buildWorld(), scene=new SceneIndex(world,{});
+  assert.ok(!scene.portableSafe([135,0,32]));
+  assert.ok(!scene.portableSafe([153,0,40]));
+  for(const kind of ['car','motor']){
+    const vehicle={id:'exit-'+kind,kind,position:[110,0,22],yaw:-Math.PI/2,speed:0,steering:0,wheelRotation:0,suspension:0,occupied:true};
+    assert.ok(parkedPoseSafe(vehicle,scene,[]));
+    const tick=(input)=>{stepVehicle(vehicle,input,1/60,scene,[]);assert.ok(parkedPoseSafe(vehicle,scene,[]),'invalid hull '+vehicle.position);};
+    const turnAt=kind==="motor"?148:145.8;
+    for(let i=0;i<1200&&vehicle.position[0]<turnAt;i++)tick({forward:.28});
+    assert.ok(vehicle.position[0]>=turnAt, "connector blocked "+vehicle.position);
+    for(let i=0;i<240&&vehicle.yaw>-3.10;i++)tick({forward:.21,right:1});
+    for(let i=0;i<120;i++)tick({jump:true});
+    assert.ok(vehicle.position[0]>148&&vehicle.position[0]<153,kind+' turn x '+vehicle.position);
+    assert.ok(vehicle.position[2]>24&&vehicle.position[2]<30,kind+' turn z '+vehicle.position);
+    assert.ok(Math.abs(vehicle.speed)<.01);
+    for(let i=0;i<600;i++)tick({forward:.25});
+    assert.ok(vehicle.position[2]>33&&vehicle.position[2]<36.7,'end guard failed '+vehicle.position);
+    assert.ok(Math.abs(vehicle.speed)<.1);
+  }
 });

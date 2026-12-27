@@ -110,15 +110,31 @@ export function buildTypeC(k: HomeKit): void {
   k.door('mandi',bath,[-3.86,1.15,-4.15],1.24,2.30,'x');
 
   // Furniture colliders reserve real walking space. Main path runs at x=1.
-  box('sofa-base',living,[-3.6,.36,-1.24],[2.8,.52,.92],'linen',true);
-  box('sofa-back',living,[-3.6,.72,-.84],[2.8,.62,.17],'linen',true);
-  box('sofa-arm-left',living,[-4.92,.59,-1.24],[.16,.72,.91],'oak',true);
-  box('sofa-arm-right',living,[-2.28,.59,-1.24],[.16,.72,.91],'oak',true);
+  // The previous base and oak arms shared the exposed end plane over
+  // 0.35 m² each. Adjoining upholstery and inset wood now form real seams.
+  // Seat height remains y=.62. Carpet sits on floor and feet sit either
+  // on its top or on bare floor, without overlapping its raised surface.
+  box('rug',living,[-3.34,.111,-2.34],[2.96,.022,2.60],'linen');
+  box('sofa-base',living,[-3.6,.33,-1.24],[2.48,.34,.92],'linen',true);
+  box('sofa-back',living,[-3.6,.765,-.84],[2.48,.53,.17],'linen',true);
+  box('sofa-arm-left',living,[-4.9075,.555,-1.24],[.135,.79,.91],'linen',true);
+  box('sofa-arm-right',living,[-2.2925,.555,-1.24],[.135,.79,.91],'linen',true);
+  box('sofa-arm-inlay-left',living,[-4.9875,.54,-1.24],[.025,.55,.79],'oak',true);
+  box('sofa-arm-inlay-right',living,[-2.2125,.54,-1.24],[.025,.55,.79],'oak',true);
+  for(let i=0;i<3;i++){
+    const cushion=box('sofa-seat-cushion-'+i,living,[-3.6+(i-1)*.824,.56,-1.32],[.802,.12,.75],'linen',true);
+    cushion.shape='bevel';
+  }
+  for(const [i,x] of [-4.73,-2.47].entries()){
+    for(const [j,z] of [-1.56,-.90].entries()){
+      const bottom=j===0?.122:.10,top=.16;
+      box('sofa-foot-'+i+'-'+j,living,[x,(bottom+top)/2,z],[.10,top-bottom,.10],'walnut',true);
+    }
+  }
   box('coffee-table-top',living,[-3.52,.56,-2.42],[1.72,.12,.76],'walnut',true);
-  box('coffee-table-base',living,[-3.52,.32,-2.42],[.86,.38,.40],'dark',true);
+  box('coffee-table-base',living,[-3.52,.311,-2.42],[.86,.378,.40],'dark',true);
   box('media-console',living,[-5.13,.42,-2.60],[.52,.65,1.55],'oak',true);
   box('media-panel',living,[-5.31,1.28,-2.60],[.07,.95,1.35],'dark');
-  box('rug',living,[-3.5,.113,-2.34],[3.25,.014,2.6],'linen');
   // The service extension opens directly from the dining room; cabinet bank sits against the new rear wall.
   box('kitchen-cabinet',service,[.05,.54,-8.54],[3.98,.88,.64],'oak',true);
   box('kitchen-counter',service,[.05,1.01,-8.54],[4.1,.08,.72],'limestone',true);

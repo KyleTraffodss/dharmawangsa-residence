@@ -1,4 +1,4 @@
-import { ESTATE_LAYOUT } from './estate.ts';
+import { ESTATE_LAYOUT, ESTATE_EXIT_LAYOUT } from './estate.ts';
 
 /** Render-only neighborhood context. Values are metres, in the same world
  * coordinate frame as the authoritative estate layout. No entries become
@@ -47,6 +47,7 @@ export const CONTEXT_OUTER_BOUNDS = [-250, 350, -275, 300] as const;
 const [lawnLeft, lawnRight, lawnNorth, lawnSouth] = CONTEXT_NATIVE_LAWN_BOUNDS;
 const [outerLeft, outerRight, outerNorth, outerSouth] = CONTEXT_OUTER_BOUNDS;
 const grassY = -.079;
+const [crossLeft,crossRight,crossNorth,crossSouth]=ESTATE_EXIT_LAYOUT.crossroad;
 
 function groundRect(a: number, b: number, c: number, d: number, index: number, kind: ContextTerrain['kind'] = 'grass'): ContextTerrain {
   return {
@@ -63,10 +64,10 @@ const terrain: ContextTerrain[] = [
   groundRect(outerLeft, outerRight, lawnSouth, outerSouth, 4),
   groundRect(lawnRight, estateRight, lawnNorth, estateNorth, 5),
   groundRect(lawnRight, estateRight, estateSouth, lawnSouth, 6),
-  // Decorative continuation of the gated exit, into a T-junction beyond the
-  // world boundary. Its horizontal surfaces meet but don't overlap each other.
-  groundRect(estateRight, 147, 18.8, 26, 7, 'road'),
-  groundRect(147, 154, -200, 200, 8, 'road'),
+  // The former visual-only connector and centre junction are now native asphalt.
+  // Render only the two outer road tails, touching at exact native edges.
+  groundRect(crossLeft, crossRight, -200, crossNorth, 7, 'road'),
+  groundRect(crossLeft, crossRight, crossSouth, 200, 8, 'road'),
 ];
 
 const rand = (seed: number) => {

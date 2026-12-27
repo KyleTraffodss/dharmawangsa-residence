@@ -24,12 +24,12 @@ const meshes=root=>{const result=[];root.traverse(o=>{if(o instanceof T.Instance
 test('All 50 original tree trunks clear every actual asphalt slab; the two relocated far trunks retain seeded identities, native roots and live canopy alignment',()=>{
  const w=buildWorld(),allTrees=w.pieces.filter(p=>p.material==='garden.trunk'),trees=allTrees.filter(p=>!p.id.startsWith('connector.greenway.')),roads=w.pieces.filter(p=>p.material==='asphalt'&&p.position[1]<.2&&p.size[0]>1&&p.size[2]>1);
  assert.equal(trees.length,50);assert.equal(trees.filter(p=>p.id.startsWith('ext.shell.')).length,40);assert.deepEqual(trees.filter(p=>!p.id.startsWith('ext.shell.')).map(p=>p.id).sort(),Array.from({length:10},(_,i)=>'garden.tree.'+(i+1)+'.part.0').sort());assert.equal(new Set(trees.map(p=>p.id)).size,50);assert.equal(allTrees.length,53);assert.equal(new Set(allTrees.map(p=>p.id)).size,53);assert.deepEqual(allTrees.filter(p=>p.id.startsWith('connector.greenway.')).map(p=>p.id).sort(),[0,2,3].map(n=>'connector.greenway.tree.trunk.'+n));
- assert.equal(roads.length,8);
+ assert.equal(roads.length,10); // includes two new native exit-road slabs
  const street=roads.find(p=>p.id==='A1.EXT_STREET.street.001');
  assert.ok(street);rect(street).forEach((v,i)=>near(v,[-35,35,18.8,26][i],'legacy road bound '+i));
  let checks=0;
  for(const tree of allTrees)for(const road of roads){assert.ok(!overlap(rect(tree),rect(road)),tree.id+' trunk intersects '+road.id);checks++;}
- assert.equal(checks,424);
+ assert.equal(checks,530); // 53 actual trunks x 10 actual asphalt slabs
  const scene=new T.Scene(),flora=planting(scene,{}),matrix=new T.Matrix4(),point=new T.Vector3();
  try{
   const lawn=w.pieces.find(p=>p.id==='A1.EXT_STREET.distant-lawn.004');assert.ok(lawn);near(top(lawn),-.079,'native lawn elevation');
@@ -54,7 +54,7 @@ test('All 50 original tree trunks clear every actual asphalt slab; the two reloc
  assert.equal(scene.children.length,0);
 });
 
-test('Actual estate near and far trees, context trunks and crowns, and native tree colliders clear all 36 road/walk/parking prisms',()=>{
+test('Actual estate near and far trees, context trunks and crowns, and native tree colliders clear all 38 road/walk/parking prisms',()=>{
  const w=buildWorld(),prisms=[];
  for(const p of w.pieces){
   if((p.surface==='asphalt'&&p.size[0]>1&&p.size[2]>1)||/estate\.walk\.|villa\.\d+\.arrival\.(walk|drive)|facility\.park\.(promenade|entry\.)/.test(p.id)){
@@ -62,7 +62,7 @@ test('Actual estate near and far trees, context trunks and crowns, and native tr
   }
  }
  for(const p of ESTATE_CONTEXT.terrain.filter(p=>p.kind==='road'))prisms.push(['context road '+p.seed,makePrism([p.x-p.width/2,p.x+p.width/2,p.z-p.depth/2,p.z+p.depth/2],4.5)]);
- assert.equal(prisms.length,36);assert.ok(prisms.some(([id])=>id==='A1.EXT_STREET.street.001'),'legacy road omitted');
+ assert.equal(prisms.length,38);assert.ok(prisms.some(([id])=>id==='A1.EXT_STREET.street.001'),'legacy road omitted');
  const t=ESTATE_CONTEXT.trees.find(p=>p.seed===9178);assert.ok(t);
  near(t.x,-59.988,'context tree x behind western native boundary');near(t.z,15.494,'context tree z');near(t.height,8.539,'seeded height');near(t.width,3.827,'seeded width');
  const oldBox=new T.Box3(new T.Vector3(-28.788-.225,-.079,24.094-.225),new T.Vector3(-28.788+.225,4.5,24.094+.225));
@@ -83,7 +83,7 @@ test('Actual estate near and far trees, context trunks and crowns, and native tr
    }
   }
   assert.deepEqual(count,{trunk:52,foliage:52,crown:0});
-  assert.deepEqual(ctxCount,{trunk:57,foliage:0,crown:228});assert.equal(checks,14004);
+  assert.deepEqual(ctxCount,{trunk:57,foliage:0,crown:228});assert.equal(checks,14782); // unchanged 389 rendered instances x 38 road/walk/parking prisms
   const native=w.pieces.filter(p=>p.id.startsWith('estate.green.collider.')||/^facility\.park\.tree\.(north|south)\.stem$/.test(p.id));
   assert.equal(native.length,10);
   for(const p of native){const r=rect(p);nativeBox.min.set(r[0],bottom(p),r[2]);nativeBox.max.set(r[1],top(p),r[3]);for(const [id,prism] of prisms)assert.ok(!prism.intersectsBox(nativeBox),p.id+' collider obstructs '+id);}

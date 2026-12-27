@@ -27,6 +27,12 @@ export const ESTATE_LAYOUT = {
   parking: [51,61,13,30] as Rect,
 } as const;
 
+export const ESTATE_EXIT_LAYOUT = {
+  connector: [115,147,18.1,26.7] as Rect,
+  road: [115,147,18.8,26] as Rect,
+  crossroad: [147,154,8,37] as Rect,
+} as const;
+
 export function buildEstate(w:World):void {
   const prefix='estate.';
   let sequence=0;
@@ -49,7 +55,10 @@ export function buildEstate(w:World):void {
   // decorative eastern street end planter and cap into the opposite verge.
   for(const p of w.pieces) {
     if(p.position[0]===16 && /\.edge-(planter|crown)\./.test(p.id)){
-      p.position=[16,p.position[1],27.55];
+      // Set back the planter's west end from legacy villa 08's pedestrian axis.
+      // Preserve its real stone mass/coping and IDs, with a clear 2m approach.
+      p.position=[17.85,p.position[1],27.55];
+      p.size=[p.size[0],p.size[1],p.id.includes('.edge-crown.')?4.68:4.60];
       p.rotation=[0,Math.PI/2,0];
     }
   }
@@ -91,6 +100,32 @@ export function buildEstate(w:World):void {
   // radius must not clip the boundary when following the original spawn at z=19.
   boundary(35,35.3,-41.7,18.1); boundary(35,35.3,26.7,69.7);
   boundary(114.7,115,-41.7,18.1); boundary(114.7,115,26.7,69.7);
+  // The road beyond the eastern entrance is now authored gameplay space,
+  // not only a painted context surface. Keep the original gate and wall,
+  // join its asphalt exactly, and bound the finite T-junction with visible
+  // solid guards; the surrounding context remains scenery, not a shortcut.
+  const exit=zone('EXT_ESTATE_EXIT','Jalan keluar kawasan',ESTATE_EXIT_LAYOUT.connector);
+  const cross=zone('EXT_ESTATE_EXIT_T','Persimpangan batas kawasan',ESTATE_EXIT_LAYOUT.crossroad);
+  slab('exit-road',exit,ESTATE_EXIT_LAYOUT.road,0,'asphalt','asphalt');
+  slab('exit-crossroad',cross,ESTATE_EXIT_LAYOUT.crossroad,0,'asphalt','asphalt');
+  slab('exit-verge',exit,[114.7,147,18.1,18.8],0,'aStreet','stone');
+  slab('exit-verge',exit,[114.7,147,26,26.7],0,'aStreet','stone');
+  const guard=(a:number,b:number,c:number,d:number)=>{
+    const x=(a+b)/2,z=(c+d)/2;
+    box('exit-guard',exit,[x,.55,z],[b-a,1.10,d-c],'concrete',true);
+    box('exit-guard-cap',exit,[x,1.13,z],[b-a,.06,d-c],'aFrame',false);
+  };
+  guard(114.7,147,18.1,18.4);guard(114.7,147,26.4,26.7);
+  guard(146.7,147,8,18.1);guard(146.7,147,26.7,37);
+  guard(147,154,8,8.3);guard(147,154,36.7,37);
+  guard(153.7,154,8.3,36.7);
+  // Hazard markers make the finite authored turnaround obvious from
+  // either direction before a player reaches the collision boundary.
+  for(const z of [8.45,36.55])for(const x of [147.5,149,150.5,152,153.5]){
+    box('exit-end-marker',exit,[x,.78,z],[.7,.23,.08],'white',false);
+  }
+  for(const z of [19.4,21.4,23.4,25.4])
+    box('exit-end-marker',exit,[153.65,.78,z],[.08,.23,.7],'white',false);
   // Street markings are thin visual details, not collision barriers.
   for(let z=-23;z<48;z+=8) for(const x of [45.5,102.5])
     if(z<16||z>28)box('stripe',site,[x,.007,z],[.12,.014,2.7],'white',false);
