@@ -1,13 +1,17 @@
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GraphicsOverrides, Quality } from '../../contract.ts';
-import { ESTATE_CONTEXT } from '../../world/estate-context.ts';
+import { ESTATE_CONTEXT, type ContextVillaStyle, type ContextInteriorLayout } from '../../world/estate-context.ts';
+import { contextVillaGeometry } from './estate-context-homes.ts';
 
-type Role='box'|'gable'|'hip'|'trunk'|'crown';
+type Role='box'|'gable'|'hip'|'trunk'|'crown'|'crownLow';
 type Placement={x:number;y:number;z:number;sx:number;sy:number;sz:number;ry:number;color:T.Color};
 type Bucket={base:Map<Role,Placement[]>;detail:Map<Role,Placement[]>};
 type DetailSector={group:T.Group;bounds:T.Box3;near:boolean};
+type HomePlacement=Placement&{seed:number;style:ContextVillaStyle;interior:ContextInteriorLayout};
+type HomeSector=DetailSector&{seeds:number[]};
+type ProxySlot={mesh:T.InstancedMesh;index:number;matrix:T.Matrix4};
 const groundY=-.079,sectorSize=128;
-const walls=['#b5b2a3','#c3c1b3','#aaafa6','#c0b5a2','#a5a6a1','#c5c2ae'];
 const roofs=['#6d6962','#77746b','#856c54','#585e5d','#777e79','#8e7d6c'];
 const leaves=['#556f3c','#627b43','#455f3a','#6d8250','#476a52','#7e8a56'];
 const bark=['#72644b','#6a604d','#806d52'];
@@ -82,11 +86,14 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
     return material;
   }
   const terrainMaterial=makeMaterial(true),instanceMaterial=makeMaterial();
+  const homeMaterial=makeMaterial(true),glazingMaterial=makeMaterial(true);
+  homeMaterial.side=T.DoubleSide;glazingMaterial.side=T.DoubleSide;
+  glazingMaterial.transparent=true;glazingMaterial.opacity=.29;glazingMaterial.depthWrite=false;glazingMaterial.forceSinglePass=true;
   const geometries:Record<Role,T.BufferGeometry>={
     box:new T.BoxGeometry(1,1,1),
     gable:roofGeometry(false),hip:roofGeometry(true),
     trunk:new T.CylinderGeometry(.24,.5,1,5),
-    crown:new T.IcosahedronGeometry(.5,1),
+    crown:new T.IcosahedronGeometry(.5,1),crownLow:new T.IcosahedronGeometry(.5,0),
   };
   const terrainGeometries:T.BufferGeometry[]=[];
   for(const patch of context.terrain){
@@ -108,29 +115,17 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
     let list=layer.get(role);if(!list){list=[];layer.set(role,list);}list.push(p);
   }
 
+  const homePlacements:HomePlacement[]=[];
   for(const h of context.buildings){
     const random=randomOf(h.seed),bucket=bucketAt(h.x,h.z);
-    const color=tint(walls,random),roofColor=tint(roofs,random);
-    put(bucket,'box',{x:h.x,y:groundY+h.height*.5,z:h.z,sx:h.width*.94,sy:h.height,sz:h.depth*.94,ry:h.rotation,color});
+    const roofColor=tint(roofs,random),warm=random(),v=.87+random()*.14;
+    const neutral=new T.Color().setRGB(v*(.966+warm*.034),v,v*(1.018-warm*.035));
+    homePlacements.push({seed:h.seed,style:h.style,interior:h.interior,x:h.x,y:groundY,z:h.z,sx:h.width,sy:h.height,sz:h.depth,ry:h.rotation,color:neutral});
     if(h.roof==='flat'){
       put(bucket,'box',{x:h.x,y:groundY+h.height+h.roofHeight*.5,z:h.z,sx:h.width,sy:h.roofHeight,sz:h.depth,ry:h.rotation,color:roofColor});
     } else {
       put(bucket,h.roof,{x:h.x,y:groundY+h.height,z:h.z,sx:h.width,sy:h.roofHeight,sz:h.depth,ry:h.rotation,color:roofColor});
     }
-    // Sparse recessed-looking glazing accents on two elevations. Dark matte
-    // colors avoid unsupported glass/refraction expense in nonplayable scenery.
-    const paneColor=tint(['#536466','#6d7471','#59656b'],random,.18);
-    const angle=h.rotation;
-    const panel=(lx:number,lz:number,ly:number,w:number,high:number,rot:number)=>{
-      put(bucket,'box',{x:h.x+Math.cos(angle)*lx+Math.sin(angle)*lz,
-        z:h.z-Math.sin(angle)*lx+Math.cos(angle)*lz,y:groundY+ly,
-        sx:w,sy:high,sz:.065,ry:angle+rot,color:paneColor},true);
-    };
-    const count=h.width>9?3:2,paneH=Math.min(.85,h.height*.23),paneY=h.height*.57;
-    for(let n=0;n<count;n++){
-      panel(h.width*(-.29+.58*n/(count-1)),h.depth*.47+.018,paneY,Math.min(1.05,h.width*.17),paneH,0);
-    }
-    panel(h.width*.47+.018,0,paneY,Math.min(1.35,h.depth*.23),paneH,Math.PI/2);
   }
 
   for(const tree of context.trees){
@@ -139,24 +134,30 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
     const c=tint(leaves,random,.16),trunkColor=tint(bark,random,.12);
     const stemH=tree.height*.64,diameter=Math.min(tree.width*.085,.45);
     put(bucket,'trunk',{x:tree.x,y:groundY+stemH*.5,z:tree.z,sx:diameter,sy:stemH,sz:diameter,ry:a,color:trunkColor});
-    const crown=(dx:number,dz:number,cy:number,sx:number,sy:number,sz:number,ry:number,color:T.Color,detail=false)=>{
-      put(bucket,'crown',{x:tree.x+dx*tree.width,y:groundY+cy*tree.height,z:tree.z+dz*tree.width,
+    const crown=(dx:number,dz:number,cy:number,sx:number,sy:number,sz:number,ry:number,color:T.Color,detail=false,coarse=false)=>{
+      put(bucket,coarse?'crownLow':'crown',{x:tree.x+dx*tree.width,y:groundY+cy*tree.height,z:tree.z+dz*tree.width,
         sx:sx*tree.width,sy:sy*tree.height,sz:sz*tree.width,ry,color},detail);
     };
     // Main crown keeps the full height and broad silhouette; asymmetric
     // subordinate crowns avoid identically shaped roadside copies.
     crown(0,0,.72,.76,.56,.76,a,c);
     const dx=Math.cos(a),dz=Math.sin(a);
-    crown(dx*.16,dz*.16,.60,.57,.43,.57,a+.83,c.clone().multiplyScalar(.89+random()*.12));
+    crown(dx*.16,dz*.16,.60,.57,.43,.57,a+.83,c.clone().multiplyScalar(.89+random()*.12),false,true);
     crown(-dx*.22,-dz*.22,.70,.45,.33,.45,a+1.45,c.clone().multiplyScalar(1+random()*.07),true);
     crown(dz*.23,-dx*.23,.57,.43,.33,.43,a+.25,c.clone().multiplyScalar(.88+random()*.10),true);
   }
 
-  const dummy=new T.Object3D(),allBatches:T.InstancedMesh[]=[],detailSectors:DetailSector[]=[];
-  function batchFor(key:string,role:Role,placements:Placement[],parent:T.Group){
+  const dummy=new T.Object3D(),allBatches:T.InstancedMesh[]=[],detailSectors:DetailSector[]=[],homeSectors:HomeSector[]=[];
+  const authoredGeometries=new Map<string,ReturnType<typeof contextVillaGeometry>>(),mergedHomes:T.BufferGeometry[]=[];
+  const proxySlots=new Map<number,ProxySlot>(),hiddenMatrix=new T.Matrix4().makeScale(0,0,0);
+  function authored(style:ContextVillaStyle,layout?:ContextInteriorLayout){
+    const key=style+':'+(layout??'far');let entry=authoredGeometries.get(key);
+    if(!entry){entry=contextVillaGeometry(style,layout);authoredGeometries.set(key,entry);}return entry;
+  }
+  function batchGeometry(key:string,geometry:T.BufferGeometry,material:T.Material,placements:Placement[],parent:T.Group){
     if(!placements.length)return undefined;
-    const batch=new T.InstancedMesh(geometries[role],instanceMaterial,placements.length);
-    batch.name=key+' '+role;batch.castShadow=false;batch.receiveShadow=false;
+    const batch=new T.InstancedMesh(geometry,material,placements.length);
+    batch.name=key;batch.castShadow=false;batch.receiveShadow=false;
     for(let i=0;i<placements.length;i++){
       const p=placements[i]!;
       dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,p.ry,0);
@@ -168,10 +169,10 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
     batch.computeBoundingBox();batch.computeBoundingSphere();
     allBatches.push(batch);parent.add(batch);return batch;
   }
-  // Coarsen only immutable silhouette batches. At most 12.9k triangles
-  // across the entire backdrop, so reducing draw submissions is cheaper
-  // than fine-grained base culling on integrated GPUs. Keep the original
-  // 128m detail sectors and radius semantics for every graphics override.
+  function batchFor(key:string,role:Role,placements:Placement[],parent:T.Group){return batchGeometry(key+' '+role,geometries[role],instanceMaterial,placements,parent);}
+  // Coarsen immutable roof/tree silhouettes, with an inexpensive lower-
+  // tessellation subordinate canopy. Furnished house interiors use their own
+  // smaller sectors. Base terrain and skyline remain continuously visible.
   const silhouettes=new Map<string,Map<Role,Placement[]>>();
   for(const [key,bucket] of buckets){
     const [ix,iz]=key.split(':').map(Number);
@@ -193,6 +194,47 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
     for(const [role,list] of roles)batchFor('Coarse '+key,role,list,baseRoot);
   }
 
+  // Far bodies share six true three-dimensional templates and one material.
+  // Fine sectors select the matching furnished body; only the corresponding
+  // proxy instance is hidden. Roofs, trees and terrain never vanish.
+  const farHomes=new Map<string,HomePlacement[]>(),closeHomes=new Map<string,HomePlacement[]>();
+  const append=(target:Map<string,HomePlacement[]>,key:string,p:HomePlacement)=>{
+    let list=target.get(key);if(!list)target.set(key,list=[]);list.push(p);
+  };
+  for(const h of homePlacements){
+    append(farHomes,h.style,h);
+    append(closeHomes,Math.floor(h.x/48)+':'+Math.floor(h.z/48),h);
+  }
+  for(const [key,list] of farHomes){
+    const batch=batchGeometry('Context villa proxy '+key,authored(list[0]!.style).body,homeMaterial,list,baseRoot)!;
+    batch.userData.homeSeeds=list.map(h=>h.seed);
+    for(let i=0;i<list.length;i++){const matrix=new T.Matrix4();batch.getMatrixAt(i,matrix);proxySlots.set(list[i]!.seed,{mesh:batch,index:i,matrix});}
+  }
+  function mergeHomeSector(name:string,list:HomePlacement[],glass=false){
+    // Shared authored templates are compiled into one body and one glass
+    // draw per close sector. No per-house materials or draw calls, and the
+    // low horizon remains true instancing. All source triangles are retained.
+    const copies=list.map(h=>{
+      const template=authored(h.style,h.interior),g=(glass?template.glass!:template.body).clone();
+      dummy.position.set(h.x,h.y,h.z);dummy.rotation.set(0,h.ry,0);dummy.scale.set(h.sx,h.sy,h.sz);dummy.updateMatrix();g.applyMatrix4(dummy.matrix);
+      const c=g.getAttribute('color') as T.BufferAttribute;
+      for(let i=0;i<c.count;i++)c.setXYZ(i,c.getX(i)*h.color.r,c.getY(i)*h.color.g,c.getZ(i)*h.color.b);
+      return g;
+    });
+    let merged:T.BufferGeometry|null;
+    try{merged=mergeGeometries(copies,false);}finally{for(const g of copies)g.dispose();}
+    if(!merged)throw new Error('Estate context sector geometry merge failed '+name);
+    merged.computeBoundingBox();merged.computeBoundingSphere();mergedHomes.push(merged);
+    const mesh=new T.Mesh(merged,glass?glazingMaterial:homeMaterial);mesh.name=name;mesh.castShadow=false;mesh.receiveShadow=false;
+    mesh.userData.homeSeeds=list.map(h=>h.seed);if(glass)mesh.renderOrder=1;return mesh;
+  }
+  for(const [key,list] of closeHomes){
+    const group=new T.Group();group.name='Context furnished homes '+key;group.visible=false;detailRoot.add(group);
+    const body=mergeHomeSector('Context villa furnished '+key,list),glass=mergeHomeSector('Context villa glazing '+key,list,true);
+    group.add(body,glass);
+    const bounds=body.geometry.boundingBox!.clone();
+    if(!bounds.isEmpty())homeSectors.push({group,bounds,near:false,seeds:list.map(h=>h.seed)});
+  }
   let disposed=false;
   return {
     root,
@@ -201,8 +243,20 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
       const far=(camera as T.PerspectiveCamera).far;
       farUniform.value=Number.isFinite(far)&&far>0?far:95;
       const radius=lodDistance==='off'?Infinity:lodDistance==='near'?30:lodDistance==='balanced'?55:lodDistance==='far'?85:
-        quality==='high'||quality==='ultra'?Infinity:quality==='medium'?42:0;
+        quality==='ultra'?105:quality==='high'?75:quality==='medium'?42:0;
       const {x,z}=camera.position;
+      const homeRadius=lodDistance==='off'?Infinity:lodDistance==='near'?30:lodDistance==='balanced'?50:lodDistance==='far'?80:
+        quality==='ultra'?80:quality==='high'?58:quality==='medium'?32:0;
+      for(const detail of homeSectors){
+        const {min,max}=detail.bounds,dx=Math.max(min.x-x,0,x-max.x),dz=Math.max(min.z-z,0,z-max.z);
+        const range=homeRadius+(detail.near&&homeRadius>0?3:0);
+        const near=homeRadius>0&&dx*dx+dz*dz<=range*range;
+        if(near===detail.near)continue;
+        detail.near=near;detail.group.visible=near;
+        for(const seed of detail.seeds){
+          const slot=proxySlots.get(seed)!;slot.mesh.setMatrixAt(slot.index,near?hiddenMatrix:slot.matrix);slot.mesh.instanceMatrix.needsUpdate=true;
+        }
+      }
       for(const detail of detailSectors){
         const {min,max}=detail.bounds;
         const dx=Math.max(min.x-x,0,x-max.x),dz=Math.max(min.z-z,0,z-max.z);
@@ -215,7 +269,8 @@ export function setupEstateContext(scene:T.Scene,context=ESTATE_CONTEXT){
       if(disposed)return;disposed=true;
       for(const mesh of allBatches)mesh.dispose();
       for(const g of [...terrainGeometries,...Object.values(geometries)])g.dispose();
-      terrainMaterial.dispose();instanceMaterial.dispose();
+      for(const g of authoredGeometries.values()){g.body.dispose();g.glass?.dispose();}for(const g of mergedHomes)g.dispose();
+      terrainMaterial.dispose();instanceMaterial.dispose();homeMaterial.dispose();glazingMaterial.dispose();
       root.removeFromParent();root.clear();
     },
   };

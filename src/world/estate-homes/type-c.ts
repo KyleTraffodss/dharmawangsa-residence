@@ -20,7 +20,7 @@ export function buildTypeC(k: HomeKit): void {
   box('roof-main',living,[0,3.26,-4.275],[11.75,.24,9.85],'roof',true);
   box('roof-raised-band',living,[-1.15,3.46,-3.1],[5.7,.16,5.95],'dark');
   box('veranda-canopy',terrace,[.95,2.91,1.16],[9.3,.18,2.03],'aTimber');
-  box('canopy-edge',terrace,[.95,2.89,2.13],[9.3,.23,.10],'dark');
+  box('canopy-edge',terrace,[.95,2.89,2.13],[9.322,.23,.10],'dark');
   box('veranda-post-left',terrace,[-3.55,1.5,1.85],[.22,2.84,.22],'bronze',true);
   box('veranda-post-right',terrace,[5.38,1.5,1.85],[.22,2.84,.22],'bronze',true);
   box('veranda-soffit',terrace,[.95,2.795,1.16],[9.25,.045,1.99],'aTimber');
@@ -37,15 +37,15 @@ export function buildTypeC(k: HomeKit): void {
     const x=(x1+x2)/2, w=x2-x1;
     box(name+'-sill',living,[x,.40,.35],[w,.6,.24],'limestone',true);
     box(name+'-header',living,[x,2.84,.35],[w,.72,.24],'aLime',true);
-    box(name+'-glass',living,[x,1.59,.33],[w,1.78,.07],'glass',true);
+    box(name+'-glass',living,[x,1.59,.33],[w-.012,1.767,.07],'glass',true);
     k.windowDetails(name,living,[x,1.59,.35],w,1.78,'x',1,.24,'aFrame','aStone',2);
   };
   facade('west-picture',-5.5,.31);
   facade('east-picture',1.69,5.5);
   box('entry-lintel',living,[1,2.82,.35],[1.38,.76,.2],'aTimber',true);
   k.door('masuk',living,[1,1.15,.35],1.38,2.30,'x');
-  box('entry-trim-left',living,[.27,1.21,.49],[.08,2.30,.10],'dark');
-  box('entry-trim-right',living,[1.73,1.21,.49],[.08,2.30,.10],'dark');
+  box('entry-trim-left',living,[.27,1.21,.49],[.073,2.288,.10],'dark');
+  box('entry-trim-right',living,[1.73,1.21,.49],[.073,2.288,.10],'dark');
 
   for (const x of [-5.10,-.08,2.06,5.10])
     box('front-curtain',living,[x,1.60,.10],[.53,2.30,.07],'linen');
@@ -96,7 +96,7 @@ export function buildTypeC(k: HomeKit): void {
     box('bed-side-curtain',bedroom,[5.28,1.68,z],[.07,2.25,.49],'linen');
   // Modest real reveal/trim outside blank wall, with clean plinth join.
   for (const x of [-5.63,5.63])
-    box('side-plinth',living,[x,.25,-4.35],[.055,.30,9.30],'aStone');
+    box('side-plinth',living,[x,.25,-4.35],[.055,.28,9.27],'aStone');
   // Internal bedroom and bath. Door leaves fill actual openings, not solid walls.
   box('bed-separation',bedroom,[2.35,1.65,-5.925],[.18,3.1,6.25],'white',true);
   box('bed-front-left',bedroom,[2.86,1.65,-2.8],[1.02,3.1,.18],'white',true);

@@ -60,7 +60,12 @@ export function buildInfrastructure(world: World): void {
   function grate(zone: string, axis: Axis, edge: number, run: number) {
     // Flush modular cover (.35 x .60 m): asphalt support remains unchanged.
     // Frame and dark recess have distinct heights; ribs sit inside recess only.
-    strip('drain.frame', zone, axis, edge, [run-.30,run+.30], .35, .001, .005, 'aFrame');
+    // True border ring leaves its interior open, removing the large
+    // stacked coplanar cover faces at long camera distances.
+    for(const side of [-1,1])
+      strip('drain.frame', zone, axis, edge+side*.1575, [run-.30,run+.30], .035, .001, .005, 'aFrame');
+    strip('drain.frame', zone, axis, edge, [run-.30,run-.265], .28, .001, .005, 'aFrame');
+    strip('drain.frame', zone, axis, edge, [run+.265,run+.30], .28, .001, .005, 'aFrame');
     strip('drain.recess', zone, axis, edge, [run-.265,run+.265], .28, .006, .002, 'dark');
     for (const delta of [-.15,0,.15]) {
       strip('drain.rib', zone, axis, edge, [run+delta-.018,run+delta+.018], .255, .008, .002, 'aRoofEdge');
@@ -84,12 +89,12 @@ export function buildInfrastructure(world: World): void {
     const pavement = cutRun(along, openings);
     const outward = lowInner ? -1 : 1;
     for (const [a,b] of pavement) {
-      // Broken kerb cap at each real driveway/footpath: max top +.077m.
+      // Broken kerb cap at each real driveway/footpath: max top +.089m.
       // Lengths are modular with narrow seams exposing the underlying paver.
       for (let start=a; start<b-.03; start+=3.6) {
         const end=Math.min(b,start+3.6);
         strip('kerb.cap', walk, axis, inner + outward*.095,
-          [start+.008,end-.008], .18, .075, .002, 'aKerb');
+          [start+.008,end-.008], .18, .075, .014, 'aKerb');
       }
       strip('gutter.edge', zone, axis, inner-outward*.15, [a,b], .24, .001, .002, 'concrete');
       // One grate per sufficiently long segment, plus another on long frontage.
@@ -125,7 +130,10 @@ export function buildInfrastructure(world: World): void {
     ['NORTH',64.2,-26.65],['NORTH',88.1,-26.7],['SOUTH',64.8,52.8],['SOUTH',88.5,52.7],
   ] as const) {
     const zone='EXT_ESTATE_ROAD_'+name;
-    add('utility.frame',zone,[x,.0035,z],[.64,.005,.64],'aFrame');
+    for(const side of [-1,1]){
+      add('utility.frame',zone,[x+side*.295,.0035,z],[.05,.005,.64],'aFrame');
+      add('utility.frame',zone,[x,.0035,z+side*.295],[.54,.005,.05],'aFrame');
+    }
     add('utility.lid',zone,[x,.007,z],[.54,.002,.54],'aRoofEdge');
     for(const d of [-.16,.16])
       add('utility.grip',zone,[x,.009,z+d],[.22,.002,.038],'dark');

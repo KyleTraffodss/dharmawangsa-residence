@@ -6,6 +6,7 @@
  */
 import type { Entity, Piece, World, V3 } from '../contract.ts';
 import { hips } from '../../art/architecture/hip-cache.ts';
+import { trimGroundFaces } from './ground-faces.ts';
 const FOY='GF_FOYER', LIV='GF_LIVING', DIN='GF_DINING', KIT='GF_KITCHEN', SER='GF_SERVICE';
 const BED='L2_MASTER', CLO='L2_CLOSET', BAT='L2_BATH', OFF='L2_OFFICE', LOU='L2_LOUNGE', HALL='L2_HALL_BALCONY';
 const STREET='EXT_STREET', GARDEN='EXT_GARDEN', CAR='EXT_CARPORT', POOL='EXT_POOL';
@@ -26,6 +27,7 @@ function plan(w:World){
   // Exact rooms first: the connected upper galley and balcony share an ID.
   zone(POOL,'Kolam renang',-11,-1.8,10,14.3,-1.1,12.15,0,9,-1.6);
   zone(STREET,'Jalan depan',-16,16,17,24,0,19,0,12);
+  zone('EXT_LEGACY_WEST','Klaster vila barat Dharmawangsa',-35,-16,-42,70,-21,19,0,12);
   zone(CAR,'Carport',4,12,8,16.5,4.9,10);
   zone(BED,'Kamar utama',4,12,0,8,5.5,1.7,F,H);
   zone(BAT,'Kamar mandi utama',8,12,-8,0,9,-1.3,F,H);
@@ -221,6 +223,20 @@ export function buildArchitecture(world:World):void {
   // swimming basin. Four strips avoid a floating settlement in aerial mode.
   for(const [a,b,c,d] of [[-78,78,-76,-13],[-78,-16,-13,27],[16,78,-13,27],[-78,78,27,74]])
     slab('distant-lawn',a,b,c,d,-.079,.181,'grass',false,'grass');
+  // Open the previously render-only western native villa lots, not the
+  // distant backdrop. Turf now has real collision support at the street's
+  // elevation. The existing verge/road/pavement own the intervening strip.
+  at('EXT_LEGACY_WEST');
+  slab('west-ground',-35,-16,-42,17,0,.18,'grass',true,'grass');
+  slab('west-ground',-35,-16,27,70,0,.18,'grass',true,'grass');
+  // A low masonry boundary marks the western native map edge, beyond the
+  // actual road/footprint. Its foundation meets the original lower lawn;
+  // adjacent wall/cap ends share an edge but never occupy the same volume.
+  for(const [a,b,c,d] of [[-35.29,-35.01,-42.29,70.29],[-35.01,-16,-42.29,-42.01],[-35.01,-16,70.01,70.29]])
+    slab('west-boundary',a,b,c,d,1.38,1.459,'aLime',true,'stone');
+  for(const [a,b,c,d] of [[-35.33,-34.97,-42.33,70.33],[-34.97,-16,-42.33,-41.97],[-34.97,-16,69.97,70.33]])
+    slab('west-boundary-cap',a,b,c,d,1.44,.06,'aStone',false,'stone');
+  at(STREET);
   slab('verge',-35,35,17,18.8,.006,.126,'aStreet');
   slab('opposite-pavement',-35,35,24,27,.106,.17,'aStreet');
   for(const [lo,hi] of [[-32,-1.35],[1.35,4.7],[11.3,32]]){
@@ -228,8 +244,13 @@ export function buildArchitecture(world:World):void {
     slab('verge-islet',lo+.04,hi-.04,17.39,18.575,.085,.175,'grass',true,'grass');
   }
   for(const x of [-16,16]){
-    box('edge-planter',[x,.64,20.5],[.65,1.34,7.3],'aLime',true,'stone');
-    box('edge-crown',[x,1.328,20.5],[.73,.072,7.38],'aStone');
+    const west=x<0;
+    // Preserve the original planter and crown identities while relocating
+    // the old west street terminator off the actual road. The planter sits
+    // behind the opposite sidewalk, short of all four west-lot approaches.
+    const planter=box('edge-planter',[west?-30.6:x,.64,west?27.68:20.5],[.65,1.34,7.3],'aLime',true,'stone');
+    const crown=box('edge-crown',[west?-30.6:x,1.328,west?27.68:20.5],[.73,.072,7.38],'aStone');
+    if(west){planter.rotation=[0,Math.PI/2,0];crown.rotation=[0,Math.PI/2,0];}
   }
   box('opposite-wall',[0,.94,24.27],[45,1.92,.432],'limestone',true,'stone');
   box('opposite-shadow',[0,1.92,24.27],[45,.044,.464],'aReveal');
@@ -285,9 +306,12 @@ export function buildArchitecture(world:World):void {
   span('rear-wall','x',-13,-15.9,15.9,-.12,2.42,.26,'limestone',true,'stone');
   span('rear-cap','x',-13,-15.9,15.9,2.42,2.492,.313,'aStone');
   // Split turf leaves a real void for diving.
+  const originalBasin=[-11,-1.8,10,14.3] as const;
   for(const [x1,x2,z1,z2] of [[-16,16,-13,10],[-16,-11,10,14.3],[-1.8,16,10,14.3],[-16,16,14.3,17]])
-    slab('grass',x1,x2,z1,z2,-.028,.17,'grass',false,'grass');
-  for(const [x1,x2,z1,z2] of [[-14,14,-10,-8],[-14,-12,-8,8],[12,14,-8,16],[4,12,8,17]])
+    trimGroundFaces(slab('grass',x1,x2,z1,z2,-.028,.17,'grass',false,'grass'),originalBasin);
+  // Match the exact finished room/garage slab edges, not an approximate
+  // building footprint: the overlap was only 1mm above the interior floors.
+  for(const [x1,x2,z1,z2] of [[-14,14,-10,-8.1],[-14,-12.1,-8.1,8],[12.1,14,-8.1,16],[4,12.1,8.09,17]])
     slab('perimeter-walk',x1,x2,z1,z2,.001,.135,'paver');
   for(let i=0;i<9;i++){
     const z=8.04+i*.967;
@@ -301,7 +325,10 @@ export function buildArchitecture(world:World):void {
   at(POOL);
   // Deck is continuous but the central plunge volume is truly open.
   for(const [a,b,c,d] of [[-14,-1.45,8,10],[-14,-11,10,14.3],[-1.8,-1.45,10,14.3],[-14,-1.45,14.3,16]]){
-    slab('timber-deck',a,b,c,d,0,.17,'aDeck',true,'wood');
+    // Tile/coping alone own the vertical water-facing surface. The north
+    // deck also met the indoor living slab at the same height; only remove
+    // its covered 10cm surface strip, retaining the original support AABB.
+    trimGroundFaces(slab('timber-deck',a,b,c,d,0,.17,'aDeck',true,'wood'),originalBasin,c===8?[[-12.1,-4,8,8.1]]:[]);
   }
   for(const [a,b,c,d] of [[-11.29,-1.51,9.71,10],[-11.29,-11,10,14.3],[-1.8,-1.51,10,14.3],[-11.29,-1.51,14.3,14.59]]){
     slab('pool-lip',a,b,c,d,.024,.083,'aLime',false);

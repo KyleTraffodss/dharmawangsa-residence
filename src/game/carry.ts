@@ -153,7 +153,7 @@ export class Handling {
     if(this.scene.barrier(eye,ray,step,pad,e)<step-.01)next=goal;
     s.position=this.scene.keepInside(next);this.scene.update(e);
   }
-  release(verb:'drop'|'throw'|'place',target?:Entity|null):ActionResult{
+  release(verb:'drop'|'throw'|'place',target?:Entity|null,requireSurface=false):ActionResult{
     const e=this.held;
     if(!e)return {ok:false,message:'',verb};
     const s=this.scene.states[e.id],pos=s.position??[...e.position],half=this.size(e);
@@ -192,8 +192,9 @@ export class Handling {
           if(drawer||target.effect==='table')s.attachedTo=target.id;
           this.held=null;this.scene.update(e,next);result.position=spot;return result;
         }
-        if(drawer||target.effect==='table')return refusal('Belum ada ruang kosong yang terjangkau.');
+        if(drawer||target.effect==='table'||requireSurface)return refusal('Belum ada ruang kosong yang terjangkau.');
       }
+      if(requireSurface)return refusal('Permukaan tidak cukup luas atau aman.');
     }
     this.held=null;
     const v:V3=verb==='throw'?this.walker.direction.map(n=>n*3.35) as V3:[0,0,0];

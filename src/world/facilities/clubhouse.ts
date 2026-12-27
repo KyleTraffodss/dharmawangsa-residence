@@ -1,4 +1,4 @@
-import type { Piece, V3, World } from '../../contract.ts';
+import type { Entity, Piece, V3, World } from '../../contract.ts';
 
 /** Low-rise communal clubhouse: a shaded east porch and three usable rooms.
  * All dimensions are world metres; the pedestrian spine is kept clear. */
@@ -19,6 +19,11 @@ export function buildClubhouse(w: World): void {
     const piece:Piece={id:prefix+name+'.'+String(++seq).padStart(3,'0'),zone:z,position:p,size,shape:'box',material,role:'STATIC_STRUCTURE',collider,...(surface?{surface}:{})};
     w.pieces.push(piece);return piece;
   };
+  const bind=(id:string,z:string,kind:Entity['kind'],label:string,position:V3,parts:Piece[],extra:Partial<Entity>={})=>{
+    const key=prefix+id;
+    for(const part of parts){part.parent=key;part.role='FUNCTIONAL';}
+    w.entities.push({id:key,zone:z,kind,label,position,pieces:parts.map(p=>p.id),...extra});
+  };
   // Native, collision-aware hinges. Pivot at the lower end of each wall opening;
   // sign controls opening into the room, avoiding the public circulation path.
   const door=(name:string,z:string,axis:'x'|'z',cx:number,cz:number,width:number,angle:number)=>{
@@ -31,9 +36,9 @@ export function buildClubhouse(w: World): void {
     w.entities.push({id,zone:z,kind:'hinge',label:'Pintu '+name,position:leaf.position,pivot,axis:'y',angle,pieces:[leaf.id,handle.id],detail:'Pintu kayu berengsel dengan pegangan perunggu.'});
   };
   box('foundation',main,[67.25,.02,21.65],[8.5,.20,14.7],'travertine',true,'stone');
-  box('roof',main,[67.25,3.52,21.5],[8.5,.24,15],'roof',true);
-  box('soffit',porch,[70.75,3.36,21.5],[1.48,.08,15],'oak');
-  box('fascia-east',porch,[71.46,3.51,21.5],[.08,.3,15],'dark');
+  box('roof',main,[67.24,3.52,21.5],[8.48,.24,15],'roof',true);
+  box('soffit',porch,[70.75,3.36,21.5],[1.48,.08,14.94],'oak');
+  box('fascia-east',porch,[71.46,3.51,21.5],[.08,.3,14.96],'dark');
   for(const z of [14.55,18.3,26.6,28.45])
     box('porch-pier',porch,[71.25,1.75,z],[.25,3.26,.25],'limestone',true);
   // Solid privacy elevations, glazed east frontage cut out around the entry.
@@ -70,28 +75,80 @@ export function buildClubhouse(w: World): void {
   // Furniture is set against walls: the 67.6..69.6m circulation aisle and porch
   // remain clear even with the three native doors open.
   box('lounge-rug',living,[65.72,.126,22.35],[3.6,.012,3.18],'linen');
-  box('sofa-base',living,[64.05,.35,22.3],[.85,.46,3.05],'oak',true);
-  box('sofa-seat',living,[64.05,.61,22.3],[.84,.20,3.0],'linen',true);
-  box('sofa-back',living,[63.68,.92,22.3],[.18,.52,3.05],'linen',true);
+  const sofa=[
+    box('sofa-base',living,[64.05,.35,22.3],[.85,.46,3.05],'oak',true),
+    box('sofa-seat',living,[64.05,.61,22.3],[.84,.20,3.0],'linen',true),
+    box('sofa-back',living,[63.68,.92,22.3],[.18,.52,3.05],'linen',true)
+  ];
+  bind('lounge.sofa',living,'seat','Sofa clubhouse',[64.05,.61,22.3],sofa,
+    {anchor:[64.05,.71,22.3],exit:[64.88,.12,22.3],angle:-Math.PI/2,detail:'Tempat duduk lounge menghadap meja kopi.'});
   box('coffee-table',living,[65.6,.45,22.3],[.75,.66,1.5],'walnut',true);
   box('reception-desk',living,[65.1,.58,24.4],[2.4,.92,.68],'walnut',true);
   box('desk-top',living,[65.1,1.08,24.4],[2.5,.09,.78],'travertine');
   box('wall-art',living,[63.37,1.85,21.8],[.06,1.1,2.0],'dark');
   // Multipurpose meeting tables and storage; central and east aisle clear.
   box('meeting-table',multi,[65.05,.52,16.7],[1.25,.8,2.0],'oak',true);
-  for(const z of [16.1,17.3])for(const x of [63.95,66.15]){
-    box('meeting-chair',multi,[x,.40,z],[.48,.56,.48],'linen',true);
-    box('meeting-chair-back',multi,[x,.85,z-.18],[.48,.35,.09],'oak',true);
+  for(const [row,z] of [16.1,17.3].entries())for(const [side,x] of [63.95,66.15].entries()){
+    const left=side===0,chair=[
+      box('meeting-chair',multi,[x,.40,z],[.48,.56,.48],'linen',true),
+      box('meeting-chair-back',multi,[x+(left?-.18:.18),.85,z],[.09,.35,.48],'oak',true)
+    ];
+    bind('meeting.chair.'+row+'.'+side,multi,'seat','Kursi rapat '+(row*2+side+1),[x,.40,z],chair,
+      {anchor:[x,.68,z],exit:left?[x,.12,row===0?15.55:18.06]:[66.94,.12,z],angle:left?-Math.PI/2:Math.PI/2,detail:'Kursi rapat menghadap meja serbaguna.'});
   }
-  box('meeting-storage',multi,[64.7,.7,14.92],[2.3,1.16,.48],'walnut',true);
+  // Real hollow cabinet instead of a solid decorative block; fixed shelves
+  // and two independently hinged leaves retain the former storage envelope.
+  box('storage-back',multi,[64.7,.7,14.70],[2.3,1.16,.04],'walnut',true);
+  for(const x of [63.57,64.18,65.22,65.83])box('storage-side',multi,[x,.7,14.94],[.04,1.16,.45],'walnut',true);
+  for(const y of [.14,.52,.89,1.26])box('storage-shelf',multi,[64.7,y,14.94],[2.22,.04,.45],'walnut',true,'wood');
+  for(const side of [-1,1]){
+    // Narrow central cupboard doors, flanked by open shelving. Their
+    // swept radius stays entirely clear of the nearby meeting chairs/table.
+    const x=64.7+side*.255,id=side<0?'west':'east';
+    const leaf=box('storage-door',multi,[x,.70,15.175],[.49,1.09,.046],'oak',true);
+    const handle=box('storage-handle',multi,[x-side*.18,.72,15.21],[.035,.15,.035],'bronze');
+    bind('storage.door.'+id,multi,'hinge','Pintu lemari '+(side<0?'barat':'timur'),leaf.position,[leaf,handle],
+      {pivot:[x+side*.238,.14,15.175],axis:'y',angle:side*Math.PI/2,effect:'cabinet'});
+  }
   box('presentation-board',multi,[63.39,1.75,17.9],[.07,1.12,1.8],'white');
   // Accessible restroom, conventional sink and WC fixtures, clear turning area.
   box('basin-counter',bath,[65.03,.59,28.28],[2.6,.94,.64],'travertine',true);
-  box('basin',bath,[65.1,1.08,28.25],[.65,.18,.45],'white');
+  // Counter-mounted open basin, drain and chrome tap: the visual plumbing
+  // system reads the actual outlet and drain positions for running/filling.
+  const basinX=65.1,basinZ=28.22;
+  box('basin-bottom',bath,[basinX,1.08,basinZ],[.70,.04,.54],'white');
+  for(const x of [basinX-.325,basinX+.325])box('basin-rim',bath,[x,1.155,basinZ],[.05,.11,.54],'white');
+  for(const z of [basinZ-.245,basinZ+.245])box('basin-rim',bath,[basinX,1.155,z],[.60,.11,.05],'white');
+  const drain=box('basin-drain',bath,[basinX,1.102,basinZ],[.058,.009,.058],'bronze');
+  drain.shape='cylinder';
+  bind('restroom.sink',bath,'water','Saluran wastafel',[basinX,1.096,basinZ],[drain],{effect:'sink',initial:1,detail:'Buka atau tutup saluran; air dari keran mengisi mangkuk.'});
+  const tapStem=box('tap-stem',bath,[basinX,1.25,28.43],[.05,.22,.05],'garden.steel');tapStem.shape='cylinder';
+  const tapSpout=box('tap-spout',bath,[basinX,1.356,28.325],[.05,.21,.05],'garden.steel');tapSpout.shape='cylinder';tapSpout.rotation=[Math.PI/2,0,0];
+  const tapKnob=box('tap-knob',bath,[basinX+.04,1.28,28.43],[.10,.026,.035],'bronze');
+  bind('restroom.tap',bath,'water','Keran wastafel',[basinX,1.33,basinZ],[tapStem,tapSpout,tapKnob],{effect:'tap'});
   box('mirror',bath,[65.1,1.82,28.64],[1.25,1.05,.035],'glass');
-  box('wc-body',bath,[64.05,.38,26.2],[.62,.52,.80],'white',true);
-  box('wc-cistern',bath,[63.75,.79,26.2],[.32,.42,.65],'white',true);
+  const toilet=[
+    box('wc-body',bath,[64.05,.31,26.2],[.58,.38,.74],'white',true),
+    box('wc-rim',bath,[64.13,.535,26.0],[.52,.11,.15],'white',true),
+    box('wc-rim',bath,[64.13,.535,26.4],[.52,.11,.15],'white',true),
+    box('wc-rim',bath,[64.36,.535,26.2],[.10,.11,.35],'white',true),
+    box('wc-rim',bath,[63.91,.535,26.2],[.10,.11,.35],'white',true)
+  ];
+  box('wc-water',bath,[64.13,.498,26.2],[.34,.018,.26],'glass');
+  const cistern=box('wc-cistern',bath,[63.75,.79,26.2],[.32,.42,.65],'white',true);
+  const flush=box('wc-flush-button',bath,[63.75,1.013,26.2],[.072,.026,.066],'bronze');flush.shape='cylinder';
+  bind('restroom.wc',bath,'seat','Dudukan kloset',[64.13,.55,26.2],toilet,
+    {anchor:[64.13,.59,26.2],exit:[64.85,.12,26.2],angle:-Math.PI/2,detail:'Dudukan kloset dengan jalan keluar ke ruang putar.'});
+  bind('restroom.flush',bath,'water','Siram kloset',flush.position,[cistern,flush],{effect:'flush',detail:'Tombol pembilas kloset; siklus air berlangsung tiga detik.'});
   box('grab-bar',bath,[63.38,.85,26.2],[.10,.08,.9],'bronze');
-  for(const [x,z,room] of [[65.9,22.4,living],[66.0,16.85,multi],[66.4,27.1,bath]] as const)
-    box('ceiling-fixture',room,[x,3.31,z],[1.4,.06,.22],'white');
+  for(const [name,x,z,room,sx,sz] of [
+    ['lounge',65.9,22.4,living,69.32,19.50],['meeting',66.0,16.85,multi,69.32,19.30],['restroom',66.4,27.1,bath,69.32,25.20]
+  ] as const){
+    const fixture=box('ceiling-fixture',room,[x,3.305,z],[1.4,.06,.22],'darkMetal');
+    const bulb=box('ceiling-diffuser',room,[x,3.266,z],[1.30,.026,.18],'glow');
+    const plate=box('light-switch-plate',room,[sx,1.16,sz],[.10,.16,.045],'bronze');
+    const toggle=box('light-switch-rocker',room,[sx,1.16,sz+(name==='meeting'?-.029:.029)],[.065,.085,.018],'white');
+    bind(name+'.light',room,'light','Lampu '+(name==='lounge'?'lounge':name==='meeting'?'ruang rapat':'kamar kecil'),toggle.position,[fixture,bulb,plate,toggle],
+      {effect:'light',initial:1,detail:'Sakelar dinding dan lampu langit-langit pada rangkaian yang sama.'});
+  }
 }

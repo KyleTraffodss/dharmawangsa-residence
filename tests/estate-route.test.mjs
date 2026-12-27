@@ -7,7 +7,12 @@ import {Walker} from '../src/game/player.ts';
 
 test('Actual spawn can continuously walk east through the connector, gate and plot, then return home',()=>{
   const world=buildWorld();
-  const scene=new SceneIndex(world,{});
+  // SceneIndex intentionally accepts raw object-state overrides; initialize
+  // the authored normally-open villa gate leaves just as actual Game does.
+  // This preserves the full original continuous route, never bypassing a
+  // closed collider or teleporting the player.
+  const gates=Object.fromEntries(world.entities.filter(e=>e.effect==='villa-drive-gate'||e.effect==='villa-ped-gate').map(e=>[e.id,{value:e.initial,current:e.initial}]));
+  const scene=new SceneIndex(world,gates);
   const walker=new Walker(scene,()=>{});
   const pos=walker.player.position;
   assert.deepEqual(pos,[0,0,19]);

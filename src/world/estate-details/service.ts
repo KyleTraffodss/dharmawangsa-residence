@@ -75,7 +75,7 @@ export function buildService(kit: HomeKit, lot: EstateDetailLot): void {
     // Raised slim weatherproof sorting cupboard, not a wheelie bin across
     // the 1.3 m rear setback. Distinct service profiles for each villa.
     mounted(ac, 'sorting-cupboard', .13, .37, -.14, .26, .54, .43, 'aRoofEdge');
-    mounted(ac, 'sorting-lid', .144, .653, -.14, .288, .032, .45, 'aFrame');
+    mounted(ac, 'sorting-lid', .144, .653, -.14, .288, .032, .457, 'aFrame');
     mounted(ac, 'sorting-pull', .281, .45, -.14, .018, .028, .15, 'bronze');
     mounted(ac, 'sorting-bracket', .10, .085, -.14, .20, .028, .32, 'aStone');
   } else {

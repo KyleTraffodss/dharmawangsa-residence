@@ -59,16 +59,24 @@ test('Measured connector vacancy has a grounded public greenway, not a fabricate
   close(bounds(legs).min[1],bounds(pad).max[1],legs.id+' grounded');
   close(bounds(legs).max[1],bounds(seat).min[1],legs.id+' meets seat');
  }
- let pairs=0;
+ let pairs=0,colliderPairs=0;
  for(const p of pieces){
   assert.equal(p.zone,'EXT_STREET');assert.equal(p.role,'STATIC_STRUCTURE');assert.ok(w.palette[p.material],p.id+' unknown material');
   assert.ok(p.size.every(v=>Number.isFinite(v)&&v>0)&&p.position.every(Number.isFinite),p.id+' invalid native geometry');
   assert.ok(inside(footprint(p),p.id.startsWith(prefix+'north.')?PLAN.northBed:PLAN.envelope),p.id+' escaped bounded connector infill');
   if(p.shape==='mesh')assert.ok(p.vertices?.length&&p.faces?.length&&!p.collider,p.id+' invalid or fictitious colliding mesh');
   const b=bounds(p);
-  for(const q of old){assert.ok(!overlap(b,bounds(q)),p.id+' intersects prior piece '+q.id);pairs++;}
+  for(const q of old){assert.ok(!overlap(b,bounds(q)),p.id+' intersects prior piece '+q.id);pairs++;if(q.collider)colliderPairs++;}
  }
- assert.equal(pairs,253394,'all new/original native AABB pairs must be checked');
+ // Use independent totals from the complete world (not the loop's filtered
+ // old array): the fixed 31-piece/15-collider greenway must still be compared
+ // against EVERY non-greenway native piece, including render-only geometry.
+ // Counting collider pairs separately also prevents excluding solid obstacles
+ // when new house details increase the world geometry count.
+ const priorPieces=w.pieces.length-31,priorColliders=w.pieces.filter(p=>p.collider).length-15;
+ assert.equal(old.length,priorPieces,'native comparison partition omitted a piece');
+ assert.equal(pairs,31*priorPieces,'all new/original native AABB pairs must be checked');
+ assert.equal(colliderPairs,31*priorColliders,'all new/original active collider pairs must be checked');
 });
 
 test('Native Walker traverses actual sidewalk to greenway turning pad; five beds block and north sides remain passable',()=>{

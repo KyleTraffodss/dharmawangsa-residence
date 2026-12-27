@@ -26,17 +26,19 @@ function makeFarVehicles(scene:T.Scene){
     batches.push({kind,mesh,parts,used:0});
   }
   const p=(position:Vec,size:Vec,extra:Partial<Part>={}):Part=>({position,size,...extra});
-  add('car',box,0x465964,[p([0,.70,0],[1.73,.62,4.06]),p([0,1.46,.3],[1.2,.09,1.47])]);
-  add('car',box,0x547388,[p([0,1.22,.3],[1.29,.40,1.91])],true);
-  add('car',box,0x9ea2a4,[p([-.904,.335,-1.29],[.018,.32,.055],{wheel:true,front:true}),p([.904,.335,-1.29],[.018,.32,.055],{wheel:true,front:true}),p([-.904,.335,1.29],[.018,.32,.055],{wheel:true}),p([.904,.335,1.29],[.018,.32,.055],{wheel:true})]);
-  add('car',tire,0x191b1d,[p([-.795,.335,-1.29],[.335,.205,.335],{wheel:true,front:true}),p([.795,.335,-1.29],[.335,.205,.335],{wheel:true,front:true}),p([-.795,.335,1.29],[.335,.205,.335],{wheel:true}),p([.795,.335,1.29],[.335,.205,.335],{wheel:true})]);
-  add('car',box,0x485b79,[p([.35,1.18,-.025],[.29,.32,.20],{driver:true})]);
-  add('car',head,0xae8066,[p([.35,1.38,-.075],[.095,.12,.095],{driver:true})]);
-  add('motor',box,0x384c4b,[p([0,.62,.42],[.44,.35,.72]),p([0,.71,-.43],[.40,.45,.32])]);
+  add('car',box,0x696f66,[p([0,.69,0],[1.73,.62,4.06]),p([0,1.50,.38],[1.27,.085,1.56])]);
+  add('car',box,0x547388,[p([0,1.265,.38],[1.34,.42,1.95])],true);
+  add('car',box,0x9ea2a4,[p([-.879,.32,-1.275],[.018,.32,.055],{wheel:true,front:true}),p([.879,.32,-1.275],[.018,.32,.055],{wheel:true,front:true}),p([-.879,.32,1.275],[.018,.32,.055],{wheel:true}),p([.879,.32,1.275],[.018,.32,.055],{wheel:true})]);
+  add('car',tire,0x191b1d,[p([-.78,.32,-1.275],[.32,.205,.32],{wheel:true,front:true}),p([.78,.32,-1.275],[.32,.205,.32],{wheel:true,front:true}),p([-.78,.32,1.275],[.32,.205,.32],{wheel:true}),p([.78,.32,1.275],[.32,.205,.32],{wheel:true})]);
+  add('car',box,0xe1e7e6,[p([-.58,.86,-2.025],[.32,.043,.04]),p([.58,.86,-2.025],[.32,.043,.04])]);
+  add('car',box,0xa72722,[p([-.60,.88,2.03],[.35,.08,.04]),p([.60,.88,2.03],[.35,.08,.04])]);
+  add('car',box,0x485b79,[p([.35,1.245,-.015],[.29,.32,.20],{driver:true})]);
+  add('car',head,0xae8066,[p([.35,1.415,-.055],[.083,.102,.084],{driver:true})]);
+  add('motor',box,0x526760,[p([0,.62,.42],[.44,.35,.72]),p([0,.71,-.43],[.40,.45,.32])]);
   add('motor',box,0x242628,[p([0,.82,.28],[.38,.12,.67]),p([0,1.06,-.42],[.60,.045,.07])]);
-  add('motor',tire,0x161719,[p([0,.285,-.64],[.285,.12,.285],{wheel:true,front:true}),p([0,.285,.62],[.285,.12,.285],{wheel:true})]);
+  add('motor',tire,0x161719,[p([0,.29,-.64],[.29,.124,.29],{wheel:true,front:true}),p([0,.29,.64],[.29,.124,.29],{wheel:true})]);
   add('motor',box,0x48515a,[p([0,1.19,.17],[.35,.40,.23],{driver:true}),p([0,.95,.26],[.30,.20,.25],{driver:true})]);
-  add('motor',head,0xd8d7cd,[p([0,1.55,.045],[.13,.15,.145],{driver:true})]);
+  add('motor',head,0xd8d7cd,[p([0,1.52,.018],[.13,.145,.14],{driver:true})]);
   const root=new T.Matrix4(),local=new T.Matrix4(),combined=new T.Matrix4();
   const pos=new T.Vector3(),scale=new T.Vector3(),rotation=new T.Quaternion(),identityScale=new T.Vector3(1,1,1);
   const rotEuler=new T.Euler(),steerQ=new T.Quaternion(),spinQ=new T.Quaternion(),axleQ=new T.Quaternion();
@@ -55,9 +57,14 @@ function makeFarVehicles(scene:T.Scene){
         if(!part.wheel)pos.y+=T.MathUtils.clamp(state.suspension,-.055,.055);
         scale.fromArray(part.size);rotation.identity();
         if(part.wheel){
-          steerQ.setFromAxisAngle(yAxis,part.front?state.steering:0);
-          spinQ.setFromAxisAngle(xAxis,state.wheelRotation);
+          steerQ.setFromAxisAngle(yAxis,part.front?-state.steering:0);
+          spinQ.setFromAxisAngle(xAxis,-state.wheelRotation);
           rotation.copy(steerQ).multiply(spinQ);
+          if(state.kind==='car'&&b.mesh.geometry===box){
+            const axleX=Math.sign(part.position[0])*.78,offset=part.position[0]-axleX;
+            const steer=part.front?-state.steering:0;
+            pos.x=axleX+offset*Math.cos(steer);pos.z-=offset*Math.sin(steer);
+          }
           if(b.mesh.geometry===tire)rotation.multiply(axleQ);
         }
         local.compose(pos,rotation,scale);
@@ -88,7 +95,8 @@ export function makeVehicleVisuals(scene:T.Scene){
       const squared=camera?(state.position[0]-camera.x)**2+(state.position[1]-camera.y)**2+(state.position[2]-camera.z)**2:0;
       const threshold=(e.far?NEAR_IN:FAR_OUT)*multiplier;
       // Never switch off the player-driven model, even with a distant chase camera.
-      const lowFar=useProxy&&!!camera&&(!state.occupied||state.driver==='ai')&&squared>threshold*threshold&&farCount<CAPACITY;
+      const articulated=state.doors&&Object.values(state.doors).some(v=>v>.01);
+      const lowFar=useProxy&&!!camera&&!articulated&&(!state.occupied||state.driver==='ai')&&squared>threshold*threshold&&farCount<CAPACITY;
       e.far=lowFar;
       if(lowFar){
         if(e.model)e.model.group.visible=false;far.push(state);farCount++;continue;
@@ -97,6 +105,7 @@ export function makeVehicleVisuals(scene:T.Scene){
       e.model.group.visible=true;e.model.update(state);
       const useBatch=quality==='low'&&override!=='off';
       if(useBatch&&!e.lowBatch)e.lowBatch=makeLowVehicleBatch(e.model.group);
+      if('detail' in e.model)e.model.detail.visible=!useBatch||squared<=14*14||(state.occupied&&state.driver!=='ai');
       e.lowBatch?.setEnabled(useBatch);
     }
     far.end();

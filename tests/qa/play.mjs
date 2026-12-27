@@ -27,7 +27,7 @@ export function wait(game,seconds=.5,frame={}){
   for(let i=0;i<Math.round(60*seconds);i++)game.step(1/60,frame);
 }
 export function suitableFeet(scene,x,z,floor,clearance=RADIUS){
-  if(x<-15.68||x>15.68||z<-12.68||z>23.68)return null;
+  if(![[x-clearance,floor,z],[x+clearance,floor,z],[x,floor,z-clearance],[x,floor,z+clearance]].every(p=>scene.portableSafe(p)))return null;
   if(scene.inPool(x,z))return null;
   const support=scene.support([x,floor,z]);
   if(Math.abs(support.y-floor)>.245)return null;

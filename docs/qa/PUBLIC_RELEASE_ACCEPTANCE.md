@@ -1,27 +1,20 @@
 # Penerimaan snapshot sumber publik
 
-Snapshot ini mencakup perluasan kawasan, enam vila, fasilitas, kendaraan pemain dan AI, audio, serta pengaturan grafis. Bukti QA mentah, identitas internal, dan catatan operasional tidak disertakan.
+Snapshot ini mencakup 17 rumah yang dapat dijelajahi (rumah utama, enam vila inti dan sepuluh vila tetangga), 46 rumah latar dengan model interior berperabot di luar batas permainan, enam vila berarsitektur unik, 12 balkon yang dapat digunakan, gerbang mobil/pedestrian, fasilitas umum, serta kendaraan mobil dan motor yang dapat dikendarai. Interaksi nyata meliputi membuka pintu/gerbang, duduk, berbaring, lampu, TV, keran, wastafel, toilet, laci, kompor dan peralatan lain. Permukaan terkonfirmasi yang berimpit dipisahkan secara geometris, disertai regresi tabrakan dan akses. LOD dan instancing mempertahankan detail dekat; screenshot PNG tersedia lewat F8 dan tombol Mode Foto.
 
-## Verifikasi yang telah dilakukan
+## Verifikasi terbaru
 
 - Typecheck: exit 0.
-- Suite otomatis: **179/179 lulus**, tanpa gagal, skip, cancel atau todo, exit 0.
-- Build produksi: 99 modul, 5,28 detik, exit 0; peringatan ukuran chunk standar.
-- Sesi fisik DEV Low pada Intel UHD D3D11: seluruh rute jalan kaki, naik mobil, manuver, keliling, kembali parkir, turun dan mencapai fasilitas lulus. Rute mobil 297,46 m, tanpa recovery.
-- Rata-rata FPS per tahap: jalan 54,50; manuver 33,08; perimeter 48,84; keluar kendaraan 60,06; berjalan ke fasilitas 59,90. Rata-rata tertimbang 51,10 FPS (13.276 frame/259,82 detik).
-- Production Low saat diam: 45,77 FPS (551 frame/12,0389 detik). Ini bukan benchmark produksi bergerak.
-- SFX dan ambience terdengar menurut konfirmasi pemilik. Kendali volume dan mute belum diverifikasi fisik.
+- Suite otomatis: **245/245 lulus**, durasi 108,20 detik, tanpa gagal, skip, cancel atau todo, exit 0.
+- Build produksi: 108 modul, 9,15 detik, exit 0; peringatan ukuran chunk standar.
+- Sesi DEV Low Intel UHD dengan pekerjaan lain berjalan: motor **32,98 FPS rata-rata, 32,11 FPS bergerak**; masuk, akselerasi, rem, mundur dan turun terverifikasi. Ini sampel pendek, bukan benchmark seluruh kawasan. Pada sesi sebelumnya, SUV melaju keluar gerbang dan turun; 35,46 FPS bergerak.
+- Sinyal audio digital peramban aktual terukur: mesin SUV idle 183,03 Hz dan motor 215,33 Hz; perubahan RPM, pause/resume, serta mute/unmute (RMS keluaran nol ketika bisu) terverifikasi. Suara speaker fisik belum diverifikasi.
+- Delapan screenshot gameplay dari empat pasang posisi telah diperiksa. Tidak terlihat konflik permukaan pada sampel tersebut; ini bukan jaminan setiap frame/lokasi. Bukti mentah, data pribadi dan catatan operasional tidak termasuk snapshot publik.
 
 ## Batas hasil
 
-FPS berkendara pada build produksi, uji motor fisik, serta foto pembanding dua arah area penghubung belum terverifikasi. Foto pembanding terhambat perubahan kamera saat mengambil tangkapan layar. Hasil tidak menjamin seluruh perangkat atau bebas bug.
+FPS produksi ketika bergerak dan full-route pada revisi terbaru belum terverifikasi. Sebagian retest browser terhenti setelah kehilangan fokus. Tidak ada klaim bebas bug, seluruh perangkat, fotorealisme penuh, semua sudut bebas flicker, atau suara speaker aktual.
 
 ## Menjalankan
 
-Dari root proyek, gunakan `npm ci`, `npm run build`, lalu `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Buka `http://127.0.0.1:4173/`. VSync mengikuti peramban. Sajikan hanya `dist/` untuk hosting produksi; jangan sertakan bahan kerja atau catatan QA mentah.
-
-## Pembaruan Snapshot PNG
-
-- Typecheck: exit 0. Tes terarah: 31/31 lulus; suite penuh **184/184 lulus** (tanpa gagal, skip, cancel atau todo), exit 0. Build produksi: 100 modul, 5,21 detik, exit 0.
-- Unduhan PNG fisik pada peramban Intel UHD D3D11 terverifikasi untuk F8 saat bermain dan tombol Ambil foto (PNG) dalam Mode Foto. Kedua file PNG RGB berukuran 823×407 cocok dengan kanvas, berisi variasi warna adegan, dan posisi pemain, kamera, mode serta pointer lock tetap stabil. Tidak ada pengukuran FPS baru.
-- Lihat [panduan screenshot](SNAPSHOT_USAGE.md) untuk cara menggunakan fitur ini. Bukti mentah pengujian tetap tidak disertakan.
+Dari root proyek, gunakan `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, lalu `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Buka `http://127.0.0.1:4173/`. VSync mengikuti peramban. Sajikan hanya `dist/` untuk hosting produksi. Lihat [panduan screenshot](SNAPSHOT_USAGE.md).

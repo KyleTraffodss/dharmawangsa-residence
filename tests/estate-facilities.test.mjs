@@ -69,7 +69,7 @@ function advance(walker,scene,x,z,zone){
 }
 
 test('Actual Walker reaches common parking, clubhouse rooms and park pavilion then returns home',()=>{
- const w=buildWorld(),doors=w.entities.filter(e=>e.id.startsWith('facility.clubhouse.')&&e.kind==='hinge');
+ const w=buildWorld(),doors=w.entities.filter(e=>e.id.startsWith('facility.clubhouse.door.')&&e.kind==='hinge');
  assert.equal(doors.length,3,'missing native clubhouse doors');
  const closed=new SceneIndex(w,{});
  for(const e of doors){

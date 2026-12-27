@@ -1,4 +1,5 @@
 import type { Pool, V3, World } from '../../contract.ts';
+import { trimGroundFaces } from '../ground-faces.ts';
 
 /** A second, genuinely open swimming basin. Estate common and ground slabs
  * are cut around the same aperture; only the ring deck supports dry walking. */
@@ -27,7 +28,11 @@ export function buildCommunalPool(world:World):void {
   for(const [name,a,b,c,d] of [
     ['north',85.5,96,13,z1],['south',85.5,96,z2,30],
     ['west',85.5,x1,z1,z2],['east',x2,96,z1,z2],
-  ] as const) slab('deck.'+name,a,b,c,d,deck,.12,'aDeck',true,'wood');
+  ] as const) {
+    const key=slab('deck.'+name,a,b,c,d,deck,.12,'aDeck',true,'wood');
+    const piece=world.pieces.find(p=>p.id===key)!;
+    trimGroundFaces(piece,[x1,x2,z1,z2]);
+  }
   // Distinct stone coping above the deck; the inner faces form the pool walls.
   for(const [name,a,b,c,d] of [
     ['north',x1-.22,x2+.22,z1-.22,z1],['south',x1-.22,x2+.22,z2,z2+.22],
@@ -79,4 +84,35 @@ export function buildCommunalPool(world:World):void {
     {id:pump,zone,kind:'appliance',label:'Pompa kolam komunal',pieces:pumps,position:[95.35,.615,13.8],
       effect:'pump',initial:1,detail:'Pompa sirkulasi khusus kolam komunal.'},
   );
+
+  // Two genuine pool recovery loungers stay on the outer north deck, leaving
+  // the inner 1.1m circulation strip and west swimming entry completely free.
+  for(const [i,x] of [[0,88.7],[1,91.5]] as const){
+    const z=13.57,entity=id+'.chaise.'+i;
+    const parts=[
+      box('chaise.'+i+'.base',[x,deck+.23,z],[2.02,.10,.72],'aDeck',true,'wood',entity),
+      box('chaise.'+i+'.seat',[x+.31,deck+.36,z],[1.30,.12,.66],'linen',true,undefined,entity),
+      box('chaise.'+i+'.back',[x-.65,deck+.48,z],[.70,.12,.66],'linen',true,undefined,entity),
+    ];
+    const back=world.pieces.find(p=>p.id===parts[2])!;back.rotation=[0,0,-.40];
+    for(const dx of [-.80,.80])for(const dz of [-.25,.25])
+      parts.push(box('chaise.'+i+'.leg.'+dx+'.'+dz,[x+dx,deck+.10,z+dz],[.075,.20,.075],'bronze',false,undefined,entity));
+    world.entities.push({id:entity,zone,kind:'seat',label:'Kursi rebah kolam komunal '+(i+1),
+      pieces:parts,position:[x,deck+.36,z],anchor:[x-.22,deck+.42,z],exit:[x,deck,14.48],angle:-Math.PI/2,
+      effect:'lounger',actions:['sit','lie','stand'],detail:'Beristirahat atau berbaring di dek utara.'});
+  }
+  // Rinse shower near the outer south edge, away from the swim steps and
+  // accessible west corridor. Actual native shower spray originates at head.
+  const shower=id+'.shower',showerX=90.6;
+  const showerParts=[
+    box('shower.post',[showerX,deck+1.12,29.74],[.06,2.24,.06],'garden.steel',true,'metal',shower),
+    box('shower.arm',[showerX,2.23,29.43],[.04,.04,.62],'garden.steel',false,undefined,shower),
+    box('shower.head',[showerX,2.20,29.12],[.20,.05,.20],'garden.steel',false,undefined,shower),
+    box('shower.control',[showerX,1.15,29.68],[.11,.10,.06],'bronze',false,undefined,shower)
+  ];
+  for(const j of [0,2]){const p=world.pieces.find(p=>p.id===showerParts[j])!;p.shape='cylinder';}
+  slab('shower.drain',showerX-.31,showerX+.31,28.86,29.40,deck+.009,.008,'aRoofEdge');
+  for(let i=0;i<5;i++)box('shower.grate.'+i,[showerX-.24+i*.12,deck+.015,29.13],[.036,.008,.42],'garden.steel');
+  world.entities.push({id:shower,zone,kind:'water',label:'Pancuran bilas komunal',pieces:showerParts,position:[showerX,2.17,29.12],
+    effect:'shower',detail:'Pancuran bilas sebelum atau setelah berenang, dengan pengatur aliran.'});
 }

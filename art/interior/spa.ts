@@ -58,8 +58,8 @@ function vanity(f:Frame,spa=true){
 function shower(f:Frame){
   const w=1.532,d=1.947;
   f.box('marble',0,.028,0,w,.056,d,true);
-  for(const i of sides)f.box('glass',i*(w/2-.011),1.181,0,.02,2.331,d,true);
-  f.box('glass',0,1.181,-d/2,w,2.331,.026,true);
+  for(const i of sides)f.box('glass',i*(w/2-.011),1.187,0,.02,2.319,d-.006,true);
+  f.box('glass',0,1.187,-d/2,w-.006,2.319,.026,true);
   f.box('glass',-.538,1.19,d/2,.431,2.312,.026,true);
   for(const x of [-.757,-.306,.757])f.box('brass',x,1.171,d/2,.021,2.327,.029);
   f.box('brass',.757,2.34,0,.021,.022,d);

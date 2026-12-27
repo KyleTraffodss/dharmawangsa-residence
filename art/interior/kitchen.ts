@@ -76,7 +76,7 @@ function fridge(f:Frame){
     f.box('pilot',.041,1.452,.088,.089,.007,.008);
     f.box('light',.431,1.149,-.021,.023,2.017,.016);
   },'fridge',1.771);
-  f.box('walnut',0,2.681,-.339,.995,.773,.672,true);
+  f.box('walnut',0,2.681,-.339,.987,.773,.672,true);
 }
 /** Cavity with a real front leaf. Cycles bind to the moving door itself so
  * the runtime can lock out heating until the door has been closed. */

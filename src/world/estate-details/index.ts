@@ -12,7 +12,7 @@ export function buildEstateDetails(world: World): void {
   for (const lot of ESTATE_DETAIL_LOTS) {
     const kit = createHomeKit(world, lot.id, lot.centerX, lot.centerZ, lot.facing);
     // Distinct front-* and service-* piece stems retain all existing IDs.
-    buildFrontage(kit, lot);
+    buildFrontage(world, kit, lot);
     buildService(kit, lot);
     buildOccupancy(world, kit, lot);
   }

@@ -1,6 +1,6 @@
 import { poolsOf, type Entity, type Environment, type V3 } from '../contract.ts';
 import type { Action, ActionResult, EventSink, LiveState } from './types.ts';
-import { clamp, dist, motion } from './geometry.ts';
+import { clamp, dist, motion, type Box } from './geometry.ts';
 import { RADIUS, type SceneIndex } from './scene.ts';
 import type { Handling } from './carry.ts';
 import type { Walker } from './player.ts';
@@ -52,14 +52,18 @@ export class Household {
   scene:SceneIndex; walker:Walker; handling:Handling; emit:EventSink;
   private taps=new Map<Entity,Entity|undefined>();
   private moving=new Set<Entity>();
+  private pairedGates=new Map<string,Entity[]>();
   private timed=new Set<Entity>();
   private linked=new Map<Entity,Entity>();
   private warnings=new Map<string,number>();
   private seconds=0;
-  constructor(scene:SceneIndex,walker:Walker,handling:Handling,emit:EventSink){
+  private vehicleObstructed:(boxes:readonly Box[])=>boolean;
+  constructor(scene:SceneIndex,walker:Walker,handling:Handling,emit:EventSink,vehicleObstructed:(boxes:readonly Box[])=>boolean=()=>false){
+    this.vehicleObstructed=vehicleObstructed;
     this.scene=scene;this.walker=walker;this.handling=handling;this.emit=emit;
     const entities=scene.world.entities;
     for(const e of entities){
+      if(e.kind==='slider'&&e.effect==='villa-drive-gate'&&e.family){const group=this.pairedGates.get(e.family)??[];group.push(e);this.pairedGates.set(e.family,group);}
       const nearest=(fn:(x:Entity)=>boolean)=>entities.filter(x=>x!==e&&x.zone===e.zone&&fn(x)).sort((a,b)=>dist(e.position,a.position)-dist(e.position,b.position))[0];
       if(isWater(e)){
         const drain=nearest(isDrain);
@@ -90,6 +94,7 @@ export class Household {
       if(fx==='lounger'&&e.kind==='lie')out.push(action('sit','Duduk'));
       if(e.travel)out.push(action('move',s.value?'Rapatkan':'Geser'));
     }else if(e.kind==='carry'){
+      if(s.cookingOn&&s.timer)return out;
       out.push(action('grab','Ambil'));
       if(this.linked.has(e))out.push(action('remote','Kendalikan TV'));
       if(fx==='food')out.push(action('prepare','Siapkan'));
@@ -159,8 +164,28 @@ export class Household {
     actions.push(action('inspect','Periksa'));
     return actions.filter((a,i)=>actions.findIndex(b=>a.id===b.id)===i);
   }
+  private gatePair(e:Entity):Entity[]|undefined{
+    const group=e.effect==='villa-drive-gate'&&e.family?this.pairedGates.get(e.family):undefined;
+    return group?.length===2?group:undefined;
+  }
   private set(e:Entity,value:number){
-    const s=this.state[e.id];s.value=clamp(value,0,1);this.moving.add(e);
+    for(const panel of this.gatePair(e)??[e]){const s=this.state[panel.id];s.value=clamp(value,0,1);this.moving.add(panel);}
+  }
+  /** Both panels use one progress value and commit only if the entire swept
+   * candidate is clear. No frame may leave one side closed and the other open. */
+  private stepGatePair(pair:Entity[],dt:number){
+    const first=this.state[pair[0].id],old=first.current,target=first.value;
+    const next=old+clamp(target-old,-dt*.83,dt*.83);
+    const boxes=pair.map(e=>this.scene.nextBoxes(e,{...this.state[e.id],current:next,value:target}));
+    const hit=boxes.some((set,i)=>set.some(b=>b.piece.collider&&b.intersects(this.walker.player.position,this.walker.height,RADIUS-.001))||this.handling.obstructed(pair[i],set)||this.vehicleObstructed(set));
+    if(hit){
+      const reverse=target>.5?0:1;
+      for(const e of pair){this.state[e.id].current=old;this.state[e.id].value=reverse;}
+      const e=pair[0];if((this.warnings.get(e.id)??-1)<this.seconds){this.emit({ok:false,id:e.id,verb:'obstructed',message:'Gerbang terhalang. Mundur sedikit.',sound:'blocked',position:this.scene.point(e)});this.warnings.set(e.id,this.seconds+1);}
+    }else for(let i=0;i<pair.length;i++){
+      const e=pair[i],s=this.state[e.id];s.current=next;s.value=target;this.scene.update(e,boxes[i]);this.handling.changed(e,next-old);
+      if(Math.abs(target-next)<1e-6){s.current=target;this.moving.delete(e);}
+    }
   }
   private start(e:Entity){
     const s=this.state[e.id],fx=effect(e);
@@ -182,7 +207,7 @@ export class Household {
         if(isDoor(e))text.push(s.value?'Terbuka':'Tertutup');
         return done(text.join(' · '),'ui');
       }
-      case 'grab':return this.handling.grab(e);
+      case 'grab':return s.cookingOn&&s.timer?blocked('Hentikan kompor terlebih dahulu.'):this.handling.grab(e);
       case 'lie':case 'sit':
         if(held)return blocked('Letakkan barang dulu.');
         this.walker.sit(e,verb==='lie');return done(verb==='lie'?'Berbaring':'Duduk','seat');
@@ -207,6 +232,7 @@ export class Household {
       case 'stop':
         if(!isDoor(e))this.set(e,0);
         s.timer=0;s.activity='Dihentikan';this.timed.delete(e);
+        if(fx==='cooktop')for(const ingredient of this.timed){const food=this.state[ingredient.id];if(food.cookingOn===e.id){food.timer=0;food.finished=false;food.activity='Siap dimasak';delete food.cookingOn;this.timed.delete(ingredient);}}
         return done('Siklus dihentikan.','switch');
       case 'duration':{
         const base=cycleLength[fx]??10;
@@ -253,8 +279,13 @@ export class Household {
         this.state[held.id].fill=1;return done(held.label+' terisi.','water');
       case 'cook':
         if(!held||effect(held)!=='food')return blocked('Ambil bahan dulu.');
-        this.start(e);this.state[held.id].activity='Dimasak';this.state[held.id].timer=s.timer;
-        this.timed.add(held);this.handling.release('place',e);
+        if(s.timer)return blocked('Selesaikan atau hentikan siklus kompor dulu.');
+        // Do not activate heat or a food timer until the actual held ingredient
+        // has been successfully placed on a reachable, clear cooking surface.
+        const placement=this.handling.release('place',e,true);
+        if(!placement.ok)return blocked(placement.message||'Tidak ada tempat aman di kompor.');
+        this.start(e);this.state[held.id].activity='Dimasak';this.state[held.id].timer=s.timer;this.state[held.id].cookingOn=e.id;this.state[held.id].finished=false;
+        this.timed.add(held);
         return done('Memasak · '+Math.ceil(s.timer!)+' detik.','appliance');
       case 'prepare':{
         let ingredient=e;
@@ -339,14 +370,16 @@ export class Household {
         if(effect(e)==='clock'&&s.value&&s.channel===Math.floor(env.hour))this.emit({ok:true,verb:'alarm',id:e.id,message:'Alarm berbunyi.',sound:'bell',position:e.position});
       }
     }
+    const handledGates=new Set<Entity>();
     for(const e of this.moving){
+      const pair=this.gatePair(e);if(pair){if(!handledGates.has(e)){for(const panel of pair)handledGates.add(panel);this.stepGatePair(pair,dt);}continue;}
       const s=this.state[e.id],old=s.current;
       const speed=e.kind==='curtain'?.80:isDoor(e)?((e.family??'').startsWith('EXT_')?.83:1.68):6;
       s.current=old+clamp(s.value-old,-dt*speed,dt*speed);
       if(motion(e)){
         const boxes=this.scene.nextBoxes(e,s);
         const hit=boxes.some(b=>b.piece.collider&&b.intersects(this.walker.player.position,this.walker.height,RADIUS-.001));
-        if(hit||this.handling.obstructed(e,boxes)){
+        if(hit||this.handling.obstructed(e,boxes)||this.vehicleObstructed(boxes)){
           s.current=old;s.value=s.value>.5?0:1;
           if((this.warnings.get(e.id)??-1)<this.seconds){
             this.emit({ok:false,id:e.id,verb:'obstructed',message:'Jalur terhalang. Mundur sedikit.',sound:'blocked',position:this.scene.point(e)});
@@ -360,7 +393,7 @@ export class Household {
       const s=this.state[e.id],fx=effect(e);
       s.timer=Math.max(0,(s.timer??0)-dt);
       if(s.timer>1e-6)continue;
-      s.timer=0;s.finished=true;this.timed.delete(e);
+      s.timer=0;s.finished=true;delete s.cookingOn;this.timed.delete(e);
       if(!isDoor(e))this.set(e,0);
       s.activity=fx==='food'?'Matang':stages[fx]??'Selesai';
       if(fx==='coffee'){

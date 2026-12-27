@@ -127,10 +127,10 @@ test('Detail layout reuses all native plots and clear approaches; physical front
 });
 
 test('Native walkway and car/motor sweeps cross the decorated frontages from real supporting road/sidewalk to plot pads',()=>{
- const w=buildWorld(),scene=new SceneIndex(w,{});
+ const w=buildWorld(),initialGates=Object.fromEntries(w.entities.filter(e=>e.effect==='villa-drive-gate'||e.effect==='villa-ped-gate').map(e=>[e.id,{value:e.initial,current:e.initial}])),scene=new SceneIndex(w,initialGates);
  for(const lot of ESTATE_DETAIL_LOTS){
   const start=detailWorldPosition(lot,[1,.075,11.4]),target=detailWorldPosition(lot,[1,.075,6.5]);
-  const walkingScene=new SceneIndex({...w,spawn:start,spawnYaw:0},{});
+  const walkingScene=new SceneIndex({...w,spawn:start,spawnYaw:0},initialGates);
   const walker=new Walker(walkingScene,()=>{}),p=walker.player.position;
   for(let n=0;n<300&&Math.hypot(target[0]-p[0],target[2]-p[2])>.04;n++){
    const dx=target[0]-p[0],dz=target[2]-p[2],d=Math.hypot(dx,dz),scale=Math.min(1,d/.25)/d,y=p[1];
@@ -158,7 +158,7 @@ test('Native walkway and car/motor sweeps cross the decorated frontages from rea
 
 test('Road utility overlays sit on preserved native road and walk slabs, not floating or raised collision barriers',()=>{
  const w=buildWorld(),items=w.pieces.filter(infrastructure);
- assert.equal(items.length,380);
+ assert.equal(items.length,530); // 42 drain + 8 utility frames are four real border pieces each
  for(const [name,rect] of ESTATE_LAYOUT.roads){
   const road=w.pieces.find(p=>p.id.startsWith('estate.road.')&&p.zone==='EXT_ESTATE_ROAD_'+name);
   assert.ok(road?.collider&&road.surface==='asphalt');
@@ -171,7 +171,9 @@ test('Road utility overlays sit on preserved native road and walk slabs, not flo
   assert.ok(!p.collider&&!p.surface&&p.size.every(v=>v>0)&&w.palette[p.material],p.id+' invalid detail');
   if(p.id.includes('.parking.sign.'))continue;
   const walk=p.zone==='EXT_ESTATE_WALK',top=walk?.075:0;
-  assert.ok(bb.min[1]>=top-.001&&bb.max[1]>top&&bb.max[1]<=top+(walk?.0031:.0101),p.id+' raised, sunken or coplanar top');
+  const cap=p.id.includes('.kerb.cap.');
+  if(cap)near(bb.max[1]-top,.014,p.id+' kerb reveal');
+  assert.ok(bb.min[1]>=top-.001&&bb.max[1]>top&&bb.max[1]<=top+(cap?.0141:walk?.0031:.0101),p.id+' raised, sunken or coplanar top');
   for(const x of [bb.min[0],p.position[0],bb.max[0]])for(const z of [bb.min[2],p.position[2],bb.max[2]])assert.ok(supports.some(q=>{
    const b=bounds(q);return Math.abs(b.max[1]-top)<.001&&x>=b.min[0]-.001&&x<=b.max[0]+.001&&z>=b.min[2]-.001&&z<=b.max[2]+.001;
   }),p.id+' unsupported horizontal footprint '+[x,z]);

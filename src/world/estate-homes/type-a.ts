@@ -14,10 +14,10 @@ export function buildTypeA(k: HomeKit): void {
   k.box('foundation',living,[0,.02,envelopeZ],[12,.2,depth],'aStone',true,'stone');
   k.box('roof-slab',living,[0,3.37,envelopeZ],[12,.28,depth],'roof',true);
   k.box('soffit-front',living,[0,3.18,1.53],[11.85,.09,1.05],'aEave');
-  k.box('roof-fascia-front',living,[0,3.40,1.975],[12,.30,.05],'aRoofEdge');
-  k.box('roof-fascia-west',living,[-5.975,3.40,envelopeZ],[.05,.30,depth],'aRoofEdge');
-  k.box('roof-fascia-east',living,[5.975,3.40,envelopeZ],[.05,.30,depth],'aRoofEdge');
-  k.box('roof-fascia-rear',living,[0,3.40,rear+.025],[12,.30,.05],'aRoofEdge');
+  k.box('roof-fascia-front',living,[0,3.40,1.991],[12.034,.30,.05],'aRoofEdge');
+  k.box('roof-fascia-west',living,[-5.991,3.40,envelopeZ],[.05,.30,depth-.018],'aRoofEdge');
+  k.box('roof-fascia-east',living,[5.991,3.40,envelopeZ],[.05,.30,depth-.018],'aRoofEdge');
+  k.box('roof-fascia-rear',living,[0,3.40,rear+.009],[12.034,.30,.05],'aRoofEdge');
   // Sheltered entry: cantilever supported by jamb-side stone piers, outside the arrival path.
   k.box('entry-canopy',living,[0,3.31,2.22],[4.8,.23,.96],'aRoofEdge',true);
   k.box('entry-canopy-soffit',living,[0,3.17,2.21],[4.76,.055,.94],'aEave');
@@ -60,7 +60,7 @@ export function buildTypeA(k: HomeKit): void {
     {zone:kitchen,from:.85,to:3.00,low:1.13,high:2.48,mullions:1},
     {zone:bath,from:3.90,to:5.45,low:2.10,high:2.65,mullions:1},
   ]);
-  for (const x of [-6.006,6.006]) k.box(x<0?'west-stone-plinth':'east-stone-plinth',living,[x,.25,envelopeZ],[.04,.26,depth],'aStone');
+  for (const x of [-6.006,6.006]) k.box(x<0?'west-stone-plinth':'east-stone-plinth',living,[x,.25,envelopeZ],[.04,.26,depth-.025],'aStone');
   k.box('rear-stone-plinth',bedroom,[0,.25,-9.106],[11.8,.26,.04],'aStone');
   // Restrained privacy louvers on actual clerestory glass, kept off player routes.
   for (const y of [2.19,2.38,2.57]) {
@@ -80,8 +80,8 @@ export function buildTypeA(k: HomeKit): void {
     k.box('sill-drip-'+tag,living,[cx,.586,1.93],[5.05,.045,.26],'aStone');
     k.box('reveal-head-'+tag,living,[cx,2.72,1.78],[5.05,.055,.23],'aLime');
     k.box('glass-'+tag,living,[cx,1.64,1.8],[4.97,2.1,.052],'glass',true);
-    k.box('frame-head-'+tag,living,[cx,2.69,1.8],[5.05,.065,.075],'aFrame');
-    k.box('frame-sill-'+tag,living,[cx,.59,1.8],[5.05,.065,.075],'aFrame');
+    k.box('frame-head-'+tag,living,[cx,2.69,1.8],[5.032,.065,.075],'aFrame');
+    k.box('frame-sill-'+tag,living,[cx,.59,1.8],[5.032,.065,.075],'aFrame');
     for (let i=0;i<4;i++)
       k.box('mullion-'+tag+'-'+i,living,[cx-2.5+i*1.6667,1.64,1.8],[.065,2.1,.09],'aFrame');
     k.box('facade-pier-'+tag,living,[cx>0?5.76:-5.76,1.67,1.81],[.22,3.1,.24],'aStone',true);

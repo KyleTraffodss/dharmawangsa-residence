@@ -1,4 +1,5 @@
 import type { World, V3 } from '../contract.ts';
+import { trimGroundFaces } from './ground-faces.ts';
 
 /** East extension in metres. The original residence and its interactive gate
  * stay in place. Empty plots are intentional future construction reservations. */
@@ -98,5 +99,12 @@ export function buildEstate(w:World):void {
   // Append the three remaining strips last, retaining all existing piece IDs.
   for(const r of baseParts.slice(1)) slab('base',site,r,-.055,'grass','grass',false);
   for(const r of commonParts.slice(1)) slab('common',common,r,0,'grass','grass');
+  // The outer 22cm tiled coping and deck fully cover the masked grass tops.
+  // Keep ground slabs' native support bounds but remove their duplicate
+  // water-facing render surfaces (which otherwise compete with pool tiles).
+  for(const p of w.pieces)if(/^estate\.(base|common)\./.test(p.id)&&p.material==='grass'&&p.position[0]+p.size[0]/2>=76){
+    const x0=p.position[0]-p.size[0]/2,x1=p.position[0]+p.size[0]/2,z0=p.position[2]-p.size[2]/2,z1=p.position[2]+p.size[2]/2;
+    if(x1>=86.88&&x0<=94.62&&z1>=14.88&&z0<=27.62)trimGroundFaces(p,COMMUNAL_BASIN,[[86.88,94.62,14.88,27.62]]);
+  }
   void street;
 }

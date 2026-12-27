@@ -5,6 +5,7 @@ import {buildWorld} from '../src/world/index.ts';
 import {ESTATE_LAYOUT} from '../src/world/estate.ts';
 import {ESTATE_CONTEXT,CONTEXT_PLAYABLE_BOUNDS,CONTEXT_NATIVE_LAWN_BOUNDS,CONTEXT_OUTER_BOUNDS} from '../src/world/estate-context.ts';
 import {setupEstateContext} from '../src/art/visuals/estate-context.ts';
+import {contextVillaGeometry} from '../src/art/visuals/estate-context-homes.ts';
 import {setupVisuals} from '../src/art/visuals.ts';
 import {SceneIndex} from '../src/game/scene.ts';
 
@@ -63,16 +64,19 @@ test('Outer terrain joins actual native lawn and estate footprint without a miss
 test('Context roofs, buildings and canopy envelopes stay outside unchanged native collision/interaction bounds',()=>{
  const w=buildWorld(),idx=new SceneIndex(w,{}),ext=w.zones.filter(z=>z.id.startsWith('EXT_'));
  const site=[Math.min(...ext.map(z=>z.min[0])),Math.max(...ext.map(z=>z.max[0])),Math.min(...ext.map(z=>z.min[2])),Math.max(...ext.map(z=>z.max[2]))];
- assert.deepEqual(site,[-16,115,-42,70]);assert.deepEqual(CONTEXT_PLAYABLE_BOUNDS,site);
+ assert.deepEqual(site,[-35,115,-42,70]);assert.deepEqual(CONTEXT_PLAYABLE_BOUNDS,site);
  assert.deepEqual(ESTATE_LAYOUT.bounds,[35,115,-42,70]);assert.deepEqual(w.spawn,[0,0,19]);
  assert.deepEqual(idx.keepInside([1e6,0,1e6]),[114.98,0,69.98]);
- assert.deepEqual(idx.keepInside([-1e6,0,-1e6]),[-15.98,0,-41.98]);
+ assert.deepEqual(idx.keepInside([-1e6,0,-1e6]),[-34.98,0,-41.98]);
  const {buildings,trees}=ESTATE_CONTEXT,outer=[-250,350,-275,300];
  assert.equal(buildings.length,46);assert.equal(trees.length,57);
  const allSeeds=[...ESTATE_CONTEXT.terrain,...buildings,...trees].map(p=>p.seed);assert.equal(new Set(allSeeds).size,allSeeds.length);
  assert.ok(vectorKeys(buildings,p=>[p.height,p.width,p.depth,p.roofHeight].join('/'))>=buildings.length*.65,'repeated building silhouette');
  assert.ok(vectorKeys(trees,p=>[p.height,p.width].join('/'))>=trees.length*.65,'repeated tree silhouette');
  assert.ok(new Set(buildings.map(p=>p.roof)).size>=3,'roof shape variation');
+ assert.equal(new Set(buildings.map(p=>p.style)).size,6,'six villa styles');
+ assert.equal(new Set(buildings.map(p=>p.style+':'+p.interior)).size,18,'reusable interior combinations');
+ assert.ok(buildings.every(p=>p.floors===2&&p.height>=6.25),'every context home is two full floors');
  const outside=(r,label)=>{
   assert.ok(inside(r,outer)&&!overlap(r,site),'context envelope intrudes into playable bounds '+label+' '+r);
  };
@@ -128,20 +132,28 @@ test('Real backdrop batches are deterministic, frustum-cullable and capped, with
   }
  }
  const total=triangleSum(meshes(root));
-  assert.ok(total>0&&total<=25000,'context CPU triangle budget '+total);
+  assert.equal(total,88152,'all 46 authored and furnished context homes');
+  assert.ok(total<=90000,'explicit all-details context CPU budget '+total);
   camera.position.set(112,2,22);camera.far=95;
   first.update(camera,'low');shaders.forEach(s=>assert.equal(s.uniforms.uEstateBackdropFar.value,95));
   assert.ok(meshes(terrain,true).length>0&&meshes(base,true).length===instances.length&&meshes(detail,true).length===0,'Low lost horizon or renders detail');
   const low=meshes(root,true),lowTris=triangleSum(low);const lowPlain=low.filter(m=>!(m instanceof T.InstancedMesh)).length,lowInstances=low.filter(m=>m instanceof T.InstancedMesh).reduce((n,m)=>n+m.count,0);assert.equal(lowPlain,8);assert.equal(lowInstances,263);assert.equal(lowPlain+lowInstances,271);
-  assert.equal(low.length,28,'Low context batch count');assert.equal(lowTris,12900,'Low context geometry unchanged');assert.ok(low.length<=50&&lowTris<=15000,'Low CPU mesh/triangle budget '+low.length+'/'+lowTris);
+  assert.equal(low.length,37,'Low context batch count');assert.equal(lowTris,14080,'Low styled villa/proxy geometry');assert.ok(low.length<=50&&lowTris<=15000,'Low CPU mesh/triangle budget '+low.length+'/'+lowTris);
   camera.far=190;first.update(camera,'high');shaders.forEach(s=>assert.equal(s.uniforms.uEstateBackdropFar.value,190));
-  const high=meshes(root,true);const highPlain=high.filter(m=>!(m instanceof T.InstancedMesh)).length,highInstances=high.filter(m=>m instanceof T.InstancedMesh).reduce((n,m)=>n+m.count,0);assert.equal(highPlain,8);assert.equal(highInstances,551);assert.equal(highPlain+highInstances,559);
-  assert.equal(high.length,45,'High context batch count');assert.equal(triangleSum(high),24108,'High context geometry unchanged');assert.ok(meshes(detail,true).length===meshes(detail).length&&meshes(detail,true).length>0&&high.length>low.length&&triangleSum(high)>lowTris&&high.length<=67,'High LOD/count budget');
+  const high=meshes(root,true);const highPlain=high.filter(m=>!(m instanceof T.InstancedMesh)).length,highInstances=high.filter(m=>m instanceof T.InstancedMesh).reduce((n,m)=>n+m.count,0);assert.equal(highPlain,18);assert.equal(highInstances,327);assert.equal(highPlain+highInstances,345);
+  assert.equal(high.length,50,'High context batch count');assert.equal(triangleSum(high),31908,'High gate-area geometry');
+  assert.ok(meshes(detail,true).length<meshes(detail).length&&meshes(detail,true).length>0&&high.length>low.length&&triangleSum(high)>lowTris&&high.length<=67&&triangleSum(high)<=40000,'High nearby LOD/count budget');
+  const activeSeeds=new Set(high.filter(m=>m.name.startsWith('Context villa furnished')).flatMap(m=>m.userData.homeSeeds));assert.equal(activeSeeds.size,9);
+  for(const m of instances.filter(m=>m.name.startsWith('Context villa proxy')))for(const [i,seed] of m.userData.homeSeeds.entries()){m.getMatrixAt(i,matrix);assert.equal(Math.abs(matrix.determinant())<1e-9,activeSeeds.has(seed),'proxy/detail overlap '+seed);}
   camera.position.set(1e4,2,1e4);
   first.update(camera,'medium');assert.equal(meshes(detail,true).length,0,'far Medium detail remains visible');
+  first.update(camera,'high');assert.equal(meshes(detail,true).length,0,'far High interior streaming still bound');
   first.update(camera,'high','near');assert.equal(meshes(detail,true).length,0,'explicit Custom near should override High');
   first.update(camera,'low','off');assert.equal(meshes(detail,true).length,meshes(detail).length,'explicit Custom off not full detail');
-  first.update(camera,'ultra');assert.equal(meshes(detail,true).length,meshes(detail).length,'Ultra detail missing');
+  const allFurnished=meshes(detail,true).filter(m=>m.name.startsWith('Context villa furnished'));
+  assert.equal(new Set(allFurnished.flatMap(m=>m.userData.homeSeeds)).size,46,'all 46 furnished sectors present');
+  assert.equal(allFurnished.flatMap(m=>m.userData.homeSeeds).length,46,'duplicated furnished house');
+  camera.position.set(112,2,22);first.update(camera,'ultra');assert.ok(meshes(detail,true).length>0&&meshes(detail,true).length<meshes(detail).length,'Ultra uses nearer full-depth models');
   assert.ok(meshes(base,true).length===instances.length&&meshes(terrain,true).length>0,'distance tier hides base continuity');
  }finally{first.dispose();second.dispose();}
  assert.equal(scene.getObjectByName('estate-context'),undefined);
@@ -150,7 +162,7 @@ test('Real backdrop batches are deterministic, frustum-cullable and capped, with
 test('Production setupVisuals owns and updates a single context root and disposes each actual resource once',async()=>{
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(),w=buildWorld(),native=JSON.stringify(w),visuals=setupVisuals(scene,null,w);
  const root=scene.getObjectByName('estate-context');assert.ok(root);
- const all=meshes(root);assert.equal(all.filter(m=>m instanceof T.InstancedMesh).length,37);assert.equal(new Set(all.map(m=>m.geometry)).size,13);assert.equal(new Set(all.map(m=>m.material)).size,2);
+ const all=meshes(root);assert.equal(all.filter(m=>m instanceof T.InstancedMesh).length,38);assert.equal(new Set(all.map(m=>m.geometry)).size,74);assert.equal(new Set(all.map(m=>m.material)).size,4);
  const resources=[...new Set([...all.filter(m=>m instanceof T.InstancedMesh),...all.map(m=>m.geometry),...all.flatMap(m=>Array.isArray(m.material)?m.material:[m.material])])],counts=new Map();
  for(const r of resources)r.addEventListener('dispose',()=>counts.set(r,(counts.get(r)??0)+1));
  const details=root.getObjectByName('Estate context near details');
@@ -185,4 +197,41 @@ test('Boundary and gate-pier footings close the verified 55 mm ground gap withou
   assert.ok(covers(rects,r),p.id+' partly unsupported by native base');
   assert.ok(roads.every(q=>!overlap(r,q)),p.id+' footing occupies carriageway');
  }
+});
+
+test('All luxury villa templates have real window apertures, two furnished floors, and bounded physical depth',()=>{
+ const layouts=new Set(ESTATE_CONTEXT.buildings.map(h=>h.style+':'+h.interior));
+ assert.equal(layouts.size,18);
+ const mat=new T.MeshBasicMaterial({side:T.DoubleSide});
+ try{
+  for(const key of layouts){
+   const [style,index]=key.split(':'),low=contextVillaGeometry(style),near=contextVillaGeometry(style,Number(index));
+   try{
+    const body=near.body,glass=near.glass,lowBody=low.body;
+    assert.ok(glass&&glass.attributes.position.count>40,'actual clear glazing on all four elevations '+key);
+    for(const geo of [body,glass,lowBody]){
+     geo.computeBoundingBox();const box=geo.boundingBox;
+     for(const [min,max] of [[box.min.x,box.max.x],[box.min.z,box.max.z]])assert.ok(min>=-.501&&max<=.501,'geometry exceeds legal lot '+key);
+     assert.ok(box.min.y>=-.001&&box.max.y<=1.001,'bad two-storey elevation '+key);
+    }
+    assert.ok(body.attributes.position.count/3>1100,'furnished depth not authored '+key);
+    assert.ok(lowBody.attributes.position.count/3<=115,'low proxy too expensive '+key);
+    // First glass plane is a true front-elevation window. Probe its center:
+    // far proxy hides the interior cheaply, near mesh leaves an opening into
+    // the room (closest solid hit behind glazing rather than outside wall).
+    const p=glass.attributes.position,a=new T.Vector3().fromBufferAttribute(p,0),b=new T.Vector3().fromBufferAttribute(p,2),mid=new T.Vector3(a.x+(b.x-a.x)*.27,(a.y+b.y)*.5,(a.z+b.z)*.5);
+    const ray=new T.Raycaster(new T.Vector3(mid.x,mid.y,1),new T.Vector3(0,0,-1));
+    const solid=new T.Mesh(body,mat),proxy=new T.Mesh(lowBody,mat);
+    const hit=ray.intersectObject(solid)[0],far=ray.intersectObject(proxy)[0];
+    assert.ok(hit&&far,'window bounds unlikely to have real room depth '+key);
+    assert.ok(hit.point.z<mid.z-.10,'wall covers actual furnished opening '+key);
+    assert.ok(far.point.z>mid.z,'far proxy did not retain opaque glazing '+key);
+    // Colors prove the layered interior/exterior materials are distinct
+    // (stone, plaster, timber, glass, upholstery, furniture, floor).
+    const colors=new Set();const c=body.attributes.color;
+    for(let i=0;i<c.count;i++)colors.add([c.getX(i),c.getY(i),c.getZ(i)].join(','));
+    assert.ok(colors.size>=12,'monochrome interior or exterior '+key);
+   }finally{low.body.dispose();near.body.dispose();near.glass?.dispose();}
+  }
+ }finally{mat.dispose();}
 });

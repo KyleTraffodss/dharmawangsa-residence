@@ -7,7 +7,8 @@ export function buildTypeB(k: HomeKit): void {
   const left=k.zone('suite','Kamar utama',-5.8,-2.35,-3.45,1.8,[-4.2,.1,-.7]);
   const right=k.zone('dining','Ruang makan',2.35,5.8,-3.45,1.8,[4.2,.1,-.7]);
   const court=k.zone('court','Halaman dalam',-2.35,2.35,-3.45,1.8,[0,.06,.5]);
-  const service=k.zone('service','Galeri dan ruang servis',-5.8,5.8,-9.1,-6.85,[0,.1,-7.95]);
+  const service=k.zone('service','Galeri dan ruang servis',-5.8,4.22,-9.1,-6.85,[0,.1,-7.95]);
+  const bath=k.zone('bath','Kamar mandi tamu',4.42,5.8,-9.1,-6.85,[5.03,.1,-7.96]);
   const b=k.box;
   function wall(n:string,z:string,x:number,depth:number,w:number,d:number,mat='limestone') {
     b(n,z,[x,1.7,depth],[w,3.2,d],mat,true);
@@ -20,7 +21,7 @@ export function buildTypeB(k: HomeKit): void {
   function window(n:string,z:string,x:number,depth:number,w:number,axis:'x'|'z',outward:1|-1=1) {
     const sx=axis==='x'?w:.24, sz=axis==='x'?.24:w;
     b(n+'-sill',z,[x,.52,depth],[sx,.84,sz],'travertine',true);
-    b(n+'-glass',z,[x,1.75,depth],[axis==='x'?w:.045,1.62,axis==='x'?.045:w],'glass',true);
+    b(n+'-glass',z,[x,1.75,depth],[axis==='x'?w-.008:.045,1.612,axis==='x'?.045:w-.008],'glass',true);
     b(n+'-lintel',z,[x,2.93,depth],[sx,.74,sz],'limestone',true);
     k.windowDetails(n,z,[x,1.75,depth],w,1.62,axis,outward,.24,'bronze','travertine',w>2?1:0);
   }
@@ -84,19 +85,19 @@ export function buildTypeB(k: HomeKit): void {
   k.door('court-entry',living,[0,1.18,-3.45],2.1,2.16,'x');
   // Articulated flat pavilion and separate wing roof volumes, deep eaves,
   // fascias and real roof-edge gutters/downpipes. Courtyard stays open.
-  b('pavilion-roof',living,[0,3.3,-6.15],[11.94,.22,5.9],'roof');
-  b('pavilion-fascia',living,[0,3.23,-3.18],[11.94,.19,.16],'dark');
-  b('pavilion-soffit',living,[0,3.16,-3.19],[11.94,.10,.4],'oak');
+  b('pavilion-roof',living,[0,3.3,-6.15],[11.94,.22,5.94],'roof');
+  b('pavilion-fascia',living,[0,3.23,-3.18],[11.90,.19,.16],'dark');
+  b('pavilion-soffit',living,[0,3.16,-3.19],[11.88,.10,.4],'oak');
   k.roofDrain('pavilion-rear-drain',service,[0,3.28,-9.13],11.7,'x',-1,.18,'aRoofEdge',1);
   for(const [z,x] of [[left,-4.075],[right,4.075]] as const) {
     b('wing-roof',z,[x,3.27,-.63],[3.84,.24,5.7],'roof');
-    b('wing-front-fascia',z,[x,3.22,2.19],[3.84,.22,.18],'dark');
-    b('wing-court-eave',z,[x+(x<0?1.72:-1.72),3.14,-.63],[.35,.16,5.7],'oak');
-    b('wing-entry-soffit',z,[x,3.12,1.98],[3.84,.1,.48],'oak');
+    b('wing-front-fascia',z,[x,3.22,2.19],[3.80,.22,.18],'dark');
+    b('wing-court-eave',z,[x+(x<0?1.72:-1.72),3.14,-.63],[.35,.16,5.65],'oak');
+    b('wing-entry-soffit',z,[x,3.12,1.98],[3.78,.1,.44],'oak');
     k.roofDrain('wing-front-drain',z,[x,3.23,2.26],3.7,'x',1,.18,'aRoofEdge',x<0?-1:1);
   }
   b('entry-canopy',court,[0,2.96,-2.85],[2.7,.16,1.22],'oak');
-  b('entry-canopy-edge',court,[0,2.91,-2.25],[2.7,.12,.08],'bronze');
+  b('entry-canopy-edge',court,[0,2.91,-2.25],[2.66,.12,.08],'bronze');
   b('entry-lamp',court,[0,2.83,-3.02],[.4,.08,.15],'aFrame');
   // Court margins support drainage and varied planted shade, not obstacles
   // through the central pedestrian route.
@@ -126,10 +127,24 @@ export function buildTypeB(k: HomeKit): void {
   b('dining-table',right,[4.1,.79,.38],[1.2,.16,1.45],'walnut',true);
   b('dining-plinth',right,[4.1,.4,.38],[.48,.68,.68],'walnut',true);
   for(const z of [-.62,1.38]) {
-    b('chair-seat',right,[4.1,.55,z],[.52,.14,.52],'linen',true);
+    b('chair-seat',right,[4.1,.55,z],[.49,.14,.52],'linen',true);
     b('chair-back',right,[4.1,.88,z+(z<0?-.21:.21)],[.52,.62,.12],'oak',true);
   }
   b('sideboard',right,[5.2,.49,-1.48],[.62,.78,1.5],'oak',true);
+  // Compact open kitchenette under the real dining window. Keep the
+  // existing sideboard identity and aisle; the extra worktop projects only
+  // 3 cm. Sink and hob occupy separate halves, with full counter support.
+  b('kitchen-worktop',right,[5.20,.91,-1.48],[.68,.06,1.56],'travertine',true);
+  b('kitchen-basin',right,[5.20,.945,-1.88],[.43,.01,.53],'bronze');
+  b('kitchen-basin-rim-a',right,[5.20,.966,-2.13],[.44,.032,.028],'bronze');
+  b('kitchen-basin-rim-b',right,[5.20,.966,-1.63],[.44,.032,.028],'bronze');
+  for(const x of [4.996,5.404]) b('kitchen-basin-rim-side',right,[x,.966,-1.88],[.028,.032,.474],'bronze');
+  b('kitchen-tap-stem',right,[5.44,1.06,-1.88],[.045,.24,.045],'aFrame');
+  b('kitchen-tap-arm',right,[5.34,1.181,-1.88],[.20,.035,.035],'aFrame');
+  b('kitchen-tap-outlet',right,[5.25,1.16,-1.88],[.035,.05,.035],'aFrame');
+  b('kitchen-hob',right,[5.20,.955,-1.07],[.49,.03,.56],'dark');
+  for(const z of [-1.20,-.93]) b('kitchen-hob-ring',right,[5.20,.973,z],[.17,.006,.17],'bronze');
+  for(const z of [-1.94,-1.47,-1.0]) b('kitchen-cabinet-pull',right,[4.865,.77,z],[.035,.032,.23],'bronze');
   b('dining-pendant',right,[4.1,2.62,.38],[.32,.18,.32],'dark');
   b('dining-pendant-stem',right,[4.1,2.94,.38],[.035,.45,.035],'bronze');
   // Rear gallery: laundry cabinet and countertop below glazed rear wall,
@@ -138,8 +153,30 @@ export function buildTypeB(k: HomeKit): void {
   b('service-laundry-top',service,[-3.66,.90,-8.5],[2.25,.08,.62],'travertine');
   b('service-washer',service,[-5.12,.53,-8.43],[.62,.86,.65],'limestone',true);
   b('service-washer-front',service,[-5.12,.58,-8.09],[.34,.34,.04],'dark');
-  b('service-storage',service,[5.25,1.12,-7.96],[.72,2.04,1.18],'oak',true);
-  b('service-storage-pull',service,[4.87,1.02,-7.82],[.045,.24,.045],'bronze');
-  b('service-bench',service,[3.05,.35,-8.53],[1.45,.5,.50],'oak',true);
+  // Enclosed guest powder room carved out of the rightmost service bay.
+  // Existing rightmost storage cabinet becomes a vanity; its ID is retained.
+  // The rear gallery exit at x=0 and window to x=4.3 remain unobstructed.
+  // Partition normal x, door leaf run z. An outward-opening hinge clears the fixtures and rear exit.
+  const bx=4.32;
+  wall('bath-partition-rear',bath,bx,-8.80,.20,.54,'limestone');
+  wall('bath-partition-front',bath,bx,-7.05,.20,.40,'limestone');
+  b('bath-entry-header',bath,[bx,2.79,-7.89],[.20,1.02,1.28],'limestone',true);
+  b('bath-entry-reveal',bath,[bx,2.265,-7.89],[.218,.03,1.276],'bronze');
+  k.door('guest-bath',bath,[bx,1.18,-7.89],1.28,2.16,'z');
+  b('service-storage',bath,[5.24,.48,-8.67],[.76,.76,.62],'oak',true);
+  b('service-storage-pull',bath,[5.24,.73,-8.333],[.24,.04,.045],'bronze');
+  b('bath-vanity-worktop',bath,[5.24,.91,-8.67],[.80,.10,.66],'travertine',true);
+  b('bath-basin',bath,[5.24,.97,-8.64],[.41,.02,.36],'white');
+  for(const x of [5.047,5.433]) b('bath-basin-rim-side',bath,[x,.99,-8.64],[.024,.045,.36],'white');
+  for(const z of [-8.808,-8.472]) b('bath-basin-rim-end',bath,[5.24,.99,z],[.36,.045,.024],'white');
+  b('bath-tap-stem',bath,[5.24,1.10,-8.905],[.04,.24,.04],'bronze');
+  b('bath-tap-spout',bath,[5.24,1.22,-8.80],[.038,.035,.21],'bronze');
+  b('bath-mirror-frame',bath,[5.24,1.69,-8.854],[.70,.79,.037],'bronze');
+  b('bath-mirror',bath,[5.24,1.69,-8.827],[.65,.74,.016],'glass');
+  b('bath-toilet-base',bath,[5.28,.32,-7.18],[.42,.44,.58],'white',true);
+  b('bath-toilet-seat',bath,[5.28,.56,-7.20],[.43,.065,.52],'white');
+  b('bath-toilet-cistern',bath,[5.28,.75,-7.01],[.43,.34,.18],'white',true);
+  b('bath-toilet-flush',bath,[5.28,.938,-7.01],[.08,.036,.06],'bronze');
+  b('service-bench',service,[1.95,.35,-8.53],[1.45,.5,.50],'oak',true);
   b('service-ceiling-light',service,[0,3.13,-7.9],[.9,.09,.22],'aFrame');
 }

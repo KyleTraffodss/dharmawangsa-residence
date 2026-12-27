@@ -1,9 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {assembleResidence,dynamicResolver,isDistantDecorativeMotion,MOVING_DETAIL_NEAR,MOVING_DETAIL_FAR,SMALL_ACCESSORY_MAX_EXTENT,SMALL_ACCESSORY_NEAR,SMALL_ACCESSORY_FAR} from '../src/render.ts';
-import {staticSectorKey} from '../src/art/visuals/surfaces.ts';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {assembleResidence,dynamicResolver,estateDetailKey,compactEstateDetailKeys,isDistantDecorativeMotion,MOVING_DETAIL_NEAR,MOVING_DETAIL_FAR,SMALL_ACCESSORY_MAX_EXTENT,SMALL_ACCESSORY_NEAR,SMALL_ACCESSORY_FAR} from '../src/render.ts';
+import {staticSectorKey,estateSurfaceKey} from '../src/art/visuals/surfaces.ts';
 import {buildWorld} from '../src/world/index.ts';
+import {createEstateLOD} from '../src/art/visuals/estate-lod.ts';
 import {initialState} from '../src/game/household.ts';
 import {SceneIndex} from '../src/game/scene.ts';
 import {mergeStaticVisuals} from '../src/art/visuals/static-batcher.ts';
@@ -208,4 +210,110 @@ test('Low small-accessory culling uses complete carry assemblies and restores al
     tiny.forEach((m,i)=>vector(m.position.toArray(),resolve(pieces[i],states).position,'live tiny pose'));
     assert.deepEqual(fixture,snapshot,'render policy changed native piece/entity geometry');
   }finally{batch.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()});test.dispose();accent.dispose();}
+});
+
+test('compact actual villa batches reduce opaque fixed submissions without losing triangles or transparent geometry',()=>{
+ const w=buildWorld(),pieces=w.pieces.filter(p=>estateDetailKey(p)&&!p.id.startsWith('legacyvilla.')),fixture={...w,pieces};
+ const {resolve,dynamic}=dynamicResolver(fixture);
+ const materialKeys=[...new Set(pieces.map(estateSurfaceKey))];
+ const materials={};
+ for(const p of pieces)materials[estateSurfaceKey(p)]??=new T.MeshStandardMaterial({transparent:(w.palette[p.material]?.opacity??1)<1});
+ const original=new Set(),expectedSeparate=[];
+ for(const p of pieces){
+  const m=materials[estateSurfaceKey(p)],cast=!m.transparent&&!['grass','terrain','soil','water'].includes(p.material)&&Math.max(...p.size)>.32;
+  if(m.transparent||p.material==='water'){expectedSeparate.push(p);continue;}
+  if(!dynamic.has(p.id))original.add([estateDetailKey(p),staticSectorKey(p,fixture),m.uuid,cast].join('/'));
+ }
+ const scene=new T.Scene(),batch=assembleResidence(scene,fixture,materials,resolve,dynamic);
+ try{
+  const compact=compactEstateDetailKeys(fixture);
+  assert.deepEqual([...compact].sort(),['01','02','03','04','05','06','clubhouse']);
+  assert.equal(batch.stats.submitted,pieces.length);assert.ok(batch.stats.fixedDraws<original.size*.85,
+    JSON.stringify({before:original.size,after:batch.stats.fixedDraws}));
+  assert.equal(batch.stats.separateDraws,expectedSeparate.length);
+  for(const p of expectedSeparate){
+    const mesh=scene.getObjectByName(p.id);assert.ok(mesh instanceof T.Mesh,p.id);
+    assert.equal(mesh.material,materials[estateSurfaceKey(p)]);
+  }
+  let actual=0;scene.traverse(o=>{if(o instanceof T.Mesh)actual+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;});
+  // Current native pieces are rectangular authored boxes. If future villas
+  // add shaped pieces, preserve the per-box baseline and explicit topology.
+  const expected=pieces.reduce((sum,p)=>{
+    if(p.shape==='mesh'&&p.faces?.length)return sum+p.faces.reduce((n,f)=>n+Math.max(0,f.length-2),0);
+    if(!p.shape||p.shape==='box')return sum+12;
+    let g;
+    if(p.shape==='cylinder'||p.shape==='cone')g=new T.CylinderGeometry(p.shape==='cone'?0:.5,.5,1,p.smooth?16:10,1);
+    else if(p.shape==='sphere')g=new T.SphereGeometry(.5,p.smooth?16:10,8);
+    else if(p.shape==='bevel')g=new RoundedBoxGeometry(...p.size,2,Math.min(...p.size,.28)*.15);
+    else g=new T.BoxGeometry(...p.size);
+    const n=(g.index?.count??g.attributes.position.count)/3;g.dispose();return sum+n;
+  },0);
+  assert.equal(actual,expected,'native triangle topology changed');
+  for(const [key,group] of batch.details){
+    assert.ok(compact.has(key));
+    const size=new T.Box3().setFromObject(group).getSize(new T.Vector3());
+    assert.ok(size.x<=24.01&&size.z<=24.01,key);
+  }
+ }finally{batch.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});for(const m of Object.values(materials))m.dispose();}
+});
+
+test('oversized prospective villa fails compact policy using rotated transformed bounds',()=>{
+ const full=buildWorld(),pieces=[
+  {id:'villa.01.a',zone:'VILLA_01_A',position:[0,1,0],size:[1,2,1],material:'test'},
+  {id:'villa.01.b',zone:'VILLA_01_B',position:[20,1,0],size:[2,2,12],rotation:[0,Math.PI/2,0],material:'test'},
+  {id:'villa.02.a',zone:'VILLA_02_A',position:[50,1,0],size:[1,2,1],material:'test'}
+ ];
+ assert.deepEqual([...compactEstateDetailKeys({...full,pieces})],['02']);
+});
+test('ten legacy villas preserve authored shell triangles at distance and restore native doors/interior on approach',()=>{
+ const w=buildWorld(),pieces=w.pieces.filter(p=>p.id.startsWith('legacyvilla.'));
+ const fixture={...w,pieces},materials={};
+ for(const p of pieces)materials[estateSurfaceKey(p)]??=new T.MeshStandardMaterial({transparent:(w.palette[p.material]?.opacity??1)<1});
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),{resolve,dynamic}=dynamicResolver(fixture);
+ const batch=assembleResidence(scene,fixture,materials,resolve,dynamic);
+ const lod=createEstateLOD(scene,fixture,materials,batch.details);
+ try{
+  assert.equal(batch.details.size,10);
+  const root=scene.getObjectByName('Estate far proxies (render only)');
+  assert.equal(root.children.length,10);
+  camera.position.set(10000,2,10000);lod.update(camera,'low');
+  assert.deepEqual(lod.stats,{near:0,far:10});
+  let nearTriangles=0,farTriangles=0,nearMeshes=0,farMeshes=0;
+  for(const [key,detail] of batch.details){
+   const id=key.slice(7),proxy=root.getObjectByName('Estate LOD '+key);
+   assert.ok(proxy.visible&&!detail.visible,key);
+   const triangles=o=>{let count=0;o.traverse(m=>{if(m instanceof T.Mesh)count+=(m.geometry.index?.count??m.geometry.attributes.position.count)/3;});return count;};
+   nearTriangles+=triangles(detail);farTriangles+=triangles(proxy);
+   nearMeshes+=detail.children.length;farMeshes+=proxy.children.length;
+   const shell=pieces.filter(p=>p.id.startsWith('legacyvilla.'+id+'.')&&p.material.startsWith('garden.neighbor.')&&p.material!=='garden.neighbor.interior');
+   const exact=shell.reduce((sum,p)=>sum+(p.shape==='mesh'?p.faces.reduce((n,f)=>n+Math.max(0,f.length-2),0):12),0);
+   assert.equal(triangles(proxy),exact,key+' altered exterior triangles');
+   assert.ok(proxy.children.every(m=>m instanceof T.Mesh&&!m.material.transparent));
+   const bounds=new T.Box3().setFromObject(proxy);assert.ok(!bounds.isEmpty());
+   const center=bounds.getCenter(new T.Vector3());
+   camera.position.copy(center);lod.update(camera,'low');
+   assert.ok(detail.visible&&!proxy.visible,key+' native detail did not restore');
+   camera.position.set(10000,2,10000);lod.update(camera,'low');
+  }
+  assert.ok(farTriangles<nearTriangles);assert.ok(farMeshes<nearMeshes*.65);
+  lod.update(camera,'high');assert.ok([...batch.details.values()].every(g=>g.visible));
+  lod.update(camera,'ultra');assert.equal(lod.stats.near,10);
+ }finally{lod.dispose();batch.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});for(const m of Object.values(materials))m.dispose();}
+});
+test('hidden villa LOD descendants skip all moving transform resolves and refresh current pose on restoration',()=>{
+ const full=buildWorld(),zone='VILLA_01_LIVING',p={id:'villa.01.fixture.hinge',zone,material:'test',position:[0,1,0],size:[1,2,.1],collider:true};
+ const entity={id:'fixture.door',zone,kind:'hinge',label:'door',position:[0,1,0],pieces:[p.id]};
+ const fixture={...full,pieces:[p],entities:[entity]},scene=new T.Scene(),material=new T.MeshStandardMaterial();
+ let resolves=0,position=[0,1,0];
+ const batch=assembleResidence(scene,fixture,{test:material},()=>{resolves++;return {position,rotation:[0,0,0]};},new Set([p.id]));
+ try{
+  const mesh=scene.getObjectByName(p.id),group=batch.details.get('01');
+  assert.ok(mesh&&group);
+  batch.update({});assert.equal(resolves,1);
+  group.visible=false;position=[4,1,0];
+  for(let i=0;i<10;i++)batch.update({});
+  assert.equal(resolves,1);assert.equal(batch.stats.movingHierarchySkipped,1);
+  group.visible=true;batch.update({});assert.equal(resolves,2);assert.equal(batch.stats.movingHierarchySkipped,0);
+  assert.deepEqual(mesh.position.toArray(),position);
+ }finally{batch.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});material.dispose();}
 });

@@ -32,7 +32,7 @@ test('Bounded AI registry is deterministic, occupied, and never available for pl
  const g=makeGame(buildWorld());t.after(()=>g.dispose());
  const ai=g.vehicles.filter(v=>v.driver==='ai'),parked=g.vehicles.filter(v=>v.driver!=='ai');
  assert.equal(ai.length,3);assert.deepEqual(ai.map(v=>v.kind).sort(),['car','car','motor']);
- assert.equal(parked.length,2);assert.ok(parked.every(v=>!v.occupied));
+ assert.equal(parked.length,3);assert.ok(parked.every(v=>!v.occupied));
  assert.equal(new Set(g.vehicles.map(v=>v.id)).size,g.vehicles.length);
  assert.deepEqual(ai,createTraffic());assert.deepEqual(createTraffic(),createTraffic());
  for(const v of ai){const route=trafficPaths[v.traffic.route];assert.ok(route.length>4);assert.deepEqual(v.position,route[0]);assert.equal(v.traffic.waypoint,1);safe(v,g.scene,g.vehicles.filter(o=>o!==v));}

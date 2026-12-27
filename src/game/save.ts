@@ -50,7 +50,7 @@ function state(v:unknown):LiveState|null{
   }
   if(v.tint!==undefined){if(!number(v.tint,0,3)||!Number.isInteger(v.tint))return null;s.tint=v.tint;}
   if(v.finished!==undefined){if(typeof v.finished!=='boolean')return null;s.finished=v.finished;}
-  for(const k of ['activity','attachedTo'] as const){
+  for(const k of ['activity','attachedTo','cookingOn'] as const){
     const val=v[k];if(val!==undefined){if(!token(val))return null;s[k]=val;}
   }
   for(const k of ['position','rotation','velocity'] as const){
@@ -84,6 +84,14 @@ export function parseSave(value:unknown):SaveData|null{
     data.posture=value.posture;
   }
   if(data.resting&&(!data.returnTo||data.held)||!data.resting&&data.returnTo)return null;
+  if(value.parkedVehicles!==undefined){
+    if(data.mode==='creative'||!Array.isArray(value.parkedVehicles)||value.parkedVehicles.length>3)return null;
+    const ids=new Set<string>();data.parkedVehicles=[];
+    for(const p of value.parkedVehicles){
+      if(!record(p)||typeof p.id!=='string'||!['estate.car','estate.motor','estate.hero-car'].includes(p.id)||ids.has(p.id)||!vector(p.position)||!number(p.yaw,-Math.PI,Math.PI))return null;
+      ids.add(p.id);data.parkedVehicles.push({id:p.id,position:[...p.position],yaw:p.yaw});
+    }
+  }
   return data;
 }
 

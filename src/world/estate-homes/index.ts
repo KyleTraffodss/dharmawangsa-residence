@@ -4,6 +4,7 @@ import { createHomeKit } from './kit.ts';
 import { buildTypeA } from './type-a.ts';
 import { buildTypeB } from './type-b.ts';
 import { buildTypeC } from './type-c.ts';
+import { buildPremiumUpper } from './premium.ts';
 
 /**
  * Six independent villa lots share a kit but alternate three actual floor plans.
@@ -37,6 +38,8 @@ export function buildEstateHomes(world: World): void {
     }
     approach('walk', 1, 2.2, 2.1, 10.5);
     approach('drive', -4.5, 3.2, 3.5, 10.5);
-    builders[type](createHomeKit(world, id, centerX, centerZ, facing));
+    const kit=createHomeKit(world, id, centerX, centerZ, facing);
+    builders[type](kit);
+    buildPremiumUpper(kit,id,type);
   }
 }

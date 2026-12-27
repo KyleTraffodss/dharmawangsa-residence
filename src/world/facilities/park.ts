@@ -39,14 +39,33 @@ export function buildPark(world:World):void {
   // Fixed integrated benches: solid furniture lies outside clear paths,
   // and the pavilion retains an unobstructed centre and west entry.
   function bench(id:string,x:number,z:number,zone=park,floorY=0){
-    piece(id+'.seat',[x,floorY+.47,z],[.50,.12,1.65],'aDeck',true,'box','wood',zone);
-    piece(id+'.back',[x+.24,floorY+.73,z],[.09,.45,1.65],'aTimber',true,'box','wood',zone);
+    const parts=[
+      piece(id+'.seat',[x,floorY+.47,z],[.50,.12,1.65],'aDeck',true,'box','wood',zone),
+      piece(id+'.back',[x+.24,floorY+.73,z],[.09,.45,1.65],'aTimber',true,'box','wood',zone)
+    ];
     for(const [n,d] of [[0,-.59],[1,.59]] as const)
-      piece(id+'.base.'+n,[x,floorY+.21,z+d],[.39,.35,.16],'aStone',true,'box','stone',zone);
+      parts.push(piece(id+'.base.'+n,[x,floorY+.21,z+d],[.39,.35,.16],'aStone',true,'box','stone',zone));
+    const key=prefix+id;
+    for(const pid of parts){const p=world.pieces.find(p=>p.id===pid)!;p.parent=key;p.role='FUNCTIONAL';}
+    world.entities.push({id:key,zone,kind:'seat',label:zone===pavilion?'Bangku paviliun':'Bangku taman komunal',
+      position:[x,floorY+.47,z],pieces:parts,anchor:[x,floorY+.53,z],exit:[x-.80,zone===pavilion?floorY:.075,z],angle:Math.PI/2,
+      detail:'Bangku tetap dengan area bangun menghadap ke jalur jalan kaki.'});
   }
   bench('bench.north',81.0,18);
   bench('bench.south',81.0,26);
   bench('bench.pavilion',83.5,22.3,pavilion,.11);
+  // One local pavilion circuit with a physical switch on the accessible
+  // west column; the public street/garden poles remain automatic at dusk.
+  const pavilionLight=prefix+'pavilion.light';
+  const lightParts=[
+    piece('pavilion.light.mount',[82.375,2.835,22.3],[.40,.055,.16],'darkMetal',false,'box',undefined,pavilion),
+    piece('pavilion.light.diffuser',[82.375,2.786,22.3],[.34,.05,.13],'glow',false,'box',undefined,pavilion),
+    piece('pavilion.light.switch',[80.878,1.20,20.37],[.035,.15,.10],'bronze',false,'box',undefined,pavilion),
+    piece('pavilion.light.rocker',[80.853,1.20,20.37],[.016,.07,.055],'white',false,'box',undefined,pavilion),
+  ];
+  for(const pid of lightParts){const p=world.pieces.find(p=>p.id===pid)!;p.parent=pavilionLight;p.role='FUNCTIONAL';}
+  world.entities.push({id:pavilionLight,zone:pavilion,kind:'light',label:'Lampu paviliun',position:[80.853,1.20,20.37],
+    pieces:lightParts,effect:'light',initial:0,detail:'Sakelar pada tiang barat mengendalikan lampu langit-langit paviliun.'});
   // Sculptural planters and compact native foliage proxies. Only the
   // planter bases and trunks have collision; foliage uses sparse meshes.
   function tree(id:string,x:number,z:number){

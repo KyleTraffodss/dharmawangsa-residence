@@ -35,14 +35,14 @@ function safe(v,scene,others=[]){
 test('Playable car and motor have real distinct parking registrations; original carport is retained',t=>{
  const w=buildWorld(),g=makeGame(w);t.after(()=>g.dispose());
  const parked=g.vehicles.filter(v=>v.driver!=='ai');
- assert.equal(parked.length,2);
+ assert.equal(parked.length,3);
  assert.ok(g.vehicles.filter(v=>v.driver==='ai').length<=3);
- assert.deepEqual(parked.map(v=>v.kind).sort(),['car','motor']);
+ assert.deepEqual(parked.map(v=>v.kind).sort(),['car','car','motor']);
  assert.equal(new Set(g.vehicles.map(v=>v.id)).size,g.vehicles.length);
- assert.ok(w.entities.some(e=>e.kind==='vehicle'&&e.zone.includes('CARPORT')),'legacy parked entity missing');
+ assert.ok(parked.some(v=>v.id==='estate.hero-car'),'drivable hero SUV missing');
  for(const v of parked){
   assert.equal(v.occupied,false);
-  assert.ok(g.scene.zoneAt(v.position)?.id.startsWith('EXT_FACILITY_PARKING'));
+  assert.ok(v.id==='estate.hero-car'?g.scene.zoneAt(v.position)?.id==='EXT_CARPORT':g.scene.zoneAt(v.position)?.id.startsWith('EXT_FACILITY_PARKING'));
   safe(v,g.scene,g.vehicles.filter(o=>o!==v));
  }
  assert.equal(g.vehicle,undefined);

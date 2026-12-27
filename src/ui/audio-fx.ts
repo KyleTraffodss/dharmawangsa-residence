@@ -54,10 +54,14 @@ export function createFxAudio(c:AudioContext,out:AudioNode){
       else if(surface==='tile'){tone(224,113,.078,.085);texture(2900,.045,.075);}
       else if(surface==='asphalt'){tone(125,62,.085,.085);texture(1200,.11,.084);}
       else {tone(148,68,.085,.10);texture(2100,.075,.065);}
-    }else if(key==='horn'){
-      tone(376,373,.24,.105,0,'triangle');tone(472,469,.24,.087,0,'triangle');
-    }else if(key==='brake'){
-      texture(2300,.23,.090,0,'bandpass',1.35);tone(310,165,.10,.033);
+    }else if(key==='horn'||key==='horn:motor'){
+      const motor=key.endsWith(':motor');
+      tone(motor?530:376,motor?525:373,motor?.18:.27,motor?.22:.20,0,'triangle');
+      tone(motor?680:472,motor?675:469,motor?.18:.25,motor?.13:.14,0,'triangle');
+    }else if(key==='brake'||key==='brake:motor'){
+      const motor=key.endsWith(':motor');
+      texture(motor?2850:2300,motor?.17:.24,.142,0,'bandpass',1.35);
+      tone(motor?370:310,motor?205:165,.12,.053);
     }else if(['impact','block','blocked','drop','wood','close'].includes(key)){
       tone(88,39,.135,.16);texture(740,.12,.12);texture(1780,.055,.045,.009);
     }else if(['door','hinge','open','vehicle','slide','slider'].includes(key)){
@@ -82,6 +86,7 @@ export function createFxAudio(c:AudioContext,out:AudioNode){
     voices.add(voice);
     for(const s of sources)s.onended=()=>{if(--remaining===0)cleanup();};
   }
-  function dispose(){dead=true;for(const v of [...voices])v.stop();noise=undefined;}
-  return {cue,dispose};
+  function clear(){for(const v of [...voices])v.stop();}
+  function dispose(){dead=true;clear();noise=undefined;}
+  return {cue,clear,dispose};
 }

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { World, Piece, Entity, V3, ObjectState, Environment, Settings, GraphicsOverrides } from './contract.ts';
+import type { World, Piece, Entity, V3, ObjectState, Environment, Settings, GraphicsOverrides, Zone } from './contract.ts';
 import { activeGraphics } from './contract.ts';
 import { mapSurface, setupVisuals } from './art/visuals.ts';
 import { staticSectorKey, setSurfaceQuality, estateSurfaceKey } from './art/visuals/surfaces.ts';
@@ -41,10 +41,33 @@ function geometryFor(p:Piece):T.BufferGeometry {
 const matteFallback=new T.MeshStandardMaterial({color:'#bbb09f',roughness:.86});
 type DrawGroup={anchor?:Piece;detail?:string;parts:T.BufferGeometry[];inverse?:T.Matrix4;material:T.MeshStandardMaterial;cast:boolean};
 export function estateDetailKey(p:Piece):string|undefined{
+  const legacy=/^legacyvilla\.(\d{2})\./.exec(p.id);
+  if(legacy)return 'legacy-'+legacy[1];
   const villa=/^villa\.(\d{2})\.(?!arrival\.)/.exec(p.id);
   if(villa)return villa[1];
   if(p.id.startsWith("facility.clubhouse."))return "clubhouse";
   return undefined;
+}
+
+/** A complete native estate detail group is already a bounded geographic
+ * island. Merge its opaque fixed geometry across semantic room/storey
+ * sectors, only when the authored transformed footprint fits one 24m cell.
+ * A future sprawling building falls back to the ordinary sector policy. */
+export function compactEstateDetailKeys(world:World):Set<string>{
+  const bounds=new Map<string,T.Box3>(),box=new T.Box3(),item=new T.Object3D(),vec=new T.Vector3();
+  for(const p of world.pieces){
+    const key=estateDetailKey(p);
+    if(!key)continue;
+    let group=bounds.get(key);if(!group)bounds.set(key,group=new T.Box3());
+    if(p.shape==='mesh'&&p.vertices?.length){
+      box.makeEmpty();for(const v of p.vertices)box.expandByPoint(vec.fromArray(v));
+    }else box.setFromCenterAndSize(vec.set(0,0,0),new T.Vector3().fromArray(p.size));
+    item.position.fromArray(p.position);item.rotation.set(...(p.rotation??[0,0,0]));item.updateMatrix();
+    group.union(box.applyMatrix4(item.matrix));
+  }
+  return new Set([...bounds].filter(([,b])=>{
+    b.getSize(vec);return !b.isEmpty()&&vec.x<=24&&vec.z<=24;
+  }).map(([key])=>key));
 }
 
 // Pure render-budget policy: only small original-home belongings and furniture
@@ -69,7 +92,7 @@ export function isDistantDecorativeMotion(p:Piece,owner?:Entity):boolean {
  * run-time transform still comes from piecePose, the same solver used for
  * collisions and aiming. Clear panes and deforming ribs stay separate. */
 export function assembleResidence(scene:T.Scene,world:World,materials:Record<string,T.MeshStandardMaterial>,resolve:Resolver,dynamic:Set<string>){
-  const owners=pieceOwners(world),groups=new Map<string,DrawGroup>();
+  const owners=pieceOwners(world),groups=new Map<string,DrawGroup>(),compact=compactEstateDetailKeys(world);
   const tintCache=new Map<string,T.MeshStandardMaterial>();
   const details=new Map<string,T.Group>();
   function parent(detail?:string):T.Scene|T.Group {
@@ -110,7 +133,8 @@ export function assembleResidence(scene:T.Scene,world:World,materials:Record<str
     if(material.transparent||p.material==='water'||owner?.id==='garden.parasol'){
       place(g,material,cast,p,detail,true);continue;
     }
-    const key=(detail??"always")+"/"+(owner?"mov/"+owner.id:"fix/"+staticSectorKey(p,world))+"/"+material.uuid+"/"+cast;
+    const sector=detail&&compact.has(detail)?'compact-detail':staticSectorKey(p,world);
+    const key=(detail??"always")+"/"+(owner?"mov/"+owner.id:"fix/"+sector)+"/"+material.uuid+"/"+cast;
     item.position.fromArray(p.position);item.rotation.fromArray([...(p.rotation??[0,0,0]),'XYZ']);item.updateMatrix();
     const found=groups.get(key);
     const batch=found??{anchor:movable?p:undefined,parts:[],inverse:movable?item.matrix.clone().invert():undefined,material,cast,detail};
@@ -150,9 +174,10 @@ export function assembleResidence(scene:T.Scene,world:World,materials:Record<str
     if(completeBounds.isEmpty()||!Number.isFinite(largestSide)||largestSide>SMALL_ACCESSORY_MAX_EXTENT)continue;
     for(const entry of group){entry.smallAccessory=true;smallAccessoryDraws++;}
   }
-  let movingDistanceHidden=0,smallAccessoryDistanceHidden=0;
+  let movingDistanceHidden=0,smallAccessoryDistanceHidden=0,movingHierarchySkipped=0;
   const stats={submitted,draws,moving:moving.length,fixedDraws,rigidDraws,separateDraws,eligibleDistanceDraws,smallAccessoryDraws,
     get movingDistanceHidden(){return movingDistanceHidden;},
+    get movingHierarchySkipped(){return movingHierarchySkipped;},
     get smallAccessoryDistanceHidden(){return smallAccessoryDistanceHidden;},
     get movingDistanceVisible(){return moving.length-movingDistanceHidden;},
     // Visibility flags only; renderer.info.render.calls is still the actual
@@ -165,9 +190,13 @@ export function assembleResidence(scene:T.Scene,world:World,materials:Record<str
     update(states:Record<string,ObjectState>,camera?:T.PerspectiveCamera,quality?:string,override?:GraphicsOverrides['lodDistance']){
       const cull=camera!==undefined&&quality==='low'&&override!=='off';
       const multiplier=override==='near'?.7:override==='far'?1.5:1;
-      movingDistanceHidden=0;smallAccessoryDistanceHidden=0;
+      movingDistanceHidden=0;smallAccessoryDistanceHidden=0;movingHierarchySkipped=0;
       for(const entry of moving){
         const {p,m,original,owner,bounds}=entry;
+        // LOD runs before this update. A hidden parent will not submit
+        // any descendant draw; resolve and tint it only when it becomes
+        // visible again. Native gameplay/collision state is independent.
+        if(m.parent?.visible===false){movingHierarchySkipped++;continue;}
         const {position:[x,y,z],rotation:[a,b,c]}=resolve(p,states);
         if(x!==m.position.x||y!==m.position.y||z!==m.position.z||a!==m.rotation.x||b!==m.rotation.y||c!==m.rotation.z){
           m.position.set(x,y,z);m.rotation.set(a,b,c,'XYZ');m.updateMatrix();
@@ -229,7 +258,7 @@ export function createSnapshotCapture(canvas:HTMLCanvasElement){
       if(pending)return Promise.reject(new Error('Foto sebelumnya masih diproses.'));
       return new Promise<Blob>((resolve,reject)=>{
         const request:Request={resolve,reject,started:false,timer:setTimeout(()=>{
-          settle(request,null,new Error('Waktu tunggu foto habis.'));
+          settle(request,null,new Error(request.started?'Waktu tunggu enkode PNG habis.':'Waktu tunggu frame kamera habis.'));
         },SNAPSHOT_TIMEOUT_MS)};
         pending=request;
       });
@@ -256,9 +285,25 @@ function createSnapshotFallback(host:HTMLElement,world:World,resolve:Resolver){
       try{fallback.render(f,force||snapshot.needsFrame,photo);snapshot.rendered();}
       catch(error){snapshot.cancel('Frame foto gagal digambar.');throw error;}
     },
+    get needsSnapshotFrame(){return snapshot.needsFrame;},
     captureSnapshot:()=>snapshot.request(),
+    cancelSnapshot:(reason:string)=>snapshot.cancel(reason),
     dispose(){snapshot.dispose();fallback.dispose();}
   };
+}
+/** Preserve near-field interaction while avoiding an unnecessarily tiny
+ * depth range. Walking capsule radius is .285m and chase camera barrier
+ * clearance .16m; .12m is below both but more than doubles conventional
+ * depth precision compared with the old .055m near plane. */
+export const CAMERA_NEAR=.12;
+export const CAMERA_CLOSE_NEAR=.055;
+/** Preserve the established short clip plane near interiors, doorways,
+ * pool/carport detail, and the vehicle cabin. Outdoor street views gain
+ * depth precision; no material offset is forced on coplanar geometry. */
+export function nearPlaneFor(eye:V3,zones:readonly Zone[],vehicles:readonly VehicleState[]=[]):number{
+  if(zones.some(z=>eye.every((n,i)=>n>=z.min[i]-.4&&n<=z.max[i]+.4)))return CAMERA_CLOSE_NEAR;
+  if(vehicles.some(v=>Math.hypot(eye[0]-v.position[0],eye[1]-v.position[1]-.9,eye[2]-v.position[2])<2.8))return CAMERA_CLOSE_NEAR;
+  return CAMERA_NEAR;
 }
 export function createView(host:HTMLElement,world:World,initialSettings?:Settings) {
   const {resolve,dynamic}=dynamicResolver(world);
@@ -271,8 +316,9 @@ export function createView(host:HTMLElement,world:World,initialSettings?:Setting
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.append(renderer.domElement);
-  const scene=new T.Scene(), camera=new T.PerspectiveCamera(55,1,.055,95);
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(55,1,CAMERA_NEAR,95);
   camera.rotation.order='YXZ';
+  const closeZones=world.zones.filter(z=>!z.id.startsWith('EXT_')||/CARPORT|POOL|CLUBHOUSE/.test(z.id));
   const visuals=setupVisuals(scene,renderer,world);
   const materials=visuals.materials??{};
   const batches=assembleResidence(scene,world,materials,resolve,dynamic);
@@ -309,13 +355,16 @@ export function createView(host:HTMLElement,world:World,initialSettings?:Setting
       visualKey=nextVisualKey;setSurfaceQuality(materials,requested,overrides);
       renderer.shadowMap.enabled=overrides?.shadows===undefined?requested!=='low':overrides.shadows!=='off';
     }
-    quality=requested;camera.far=overrides?.viewDistance??presetDistance;
+    quality=requested;const far=overrides?.viewDistance??presetDistance;
     const scale=requested==='low'&&fixedLowScale!==undefined?fixedLowScale:
       adaptive?lowBudget.sample(f.frameTime,f.playing===true&&!document.hidden&&document.hasFocus?.()===true):maximum;
     const ratio=overrides?.renderScale!==undefined?scale:Math.min(devicePixelRatio,scale);
     if(appliedPixelRatio!==ratio){renderer.setPixelRatio(ratio);appliedPixelRatio=ratio;}
     if(resized){width=w;height=h;renderer.setSize(width,height,false);}
-    camera.aspect=w/h;camera.fov=2*Math.atan(Math.tan(f.settings.fov*Math.PI/360)/camera.aspect)*180/Math.PI;camera.updateProjectionMatrix();
+    const aspect=w/h,fov=2*Math.atan(Math.tan(f.settings.fov*Math.PI/360)/aspect)*180/Math.PI,near=nearPlaneFor(f.eye,closeZones,f.vehicles);
+    if(camera.aspect!==aspect||camera.fov!==fov||camera.far!==far||camera.near!==near){
+      camera.aspect=aspect;camera.fov=fov;camera.far=far;camera.near=near;camera.updateProjectionMatrix();
+    }
     camera.position.fromArray(f.eye);camera.rotation.set(f.pitch,f.yaw,0);
     lod.update(camera,requested,overrides?.lodDistance);
     batches.update(f.objects,camera,requested,overrides?.lodDistance);
@@ -326,7 +375,7 @@ export function createView(host:HTMLElement,world:World,initialSettings?:Setting
   }
   return { ready:visuals.ready, get stats(){return { ...batches.stats, ...lod.stats, calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, geometries:renderer.info.memory.geometries, renderScale:appliedPixelRatio??1, pixelWidth:canvas.width, pixelHeight:canvas.height, requestedQuality:quality, antialias:graphics.getContextAttributes?.()?.antialias??initialAA, viewDistance:camera.far, fixedLowScale:quality==='low'?(fixedLowScale??null):null };}, get mode(){return lost?'canvas':'webgl';},get canvas(){return alternative?.canvas??canvas;},render, screenshot(){
     if(alternative)return alternative.screenshot();if(last)render(last);return canvas.toDataURL('image/png');
-  }, captureSnapshot():Promise<Blob>{
+  }, get needsSnapshotFrame(){return lost?!!alternative?.needsSnapshotFrame:snapshot.needsFrame;}, cancelSnapshot(reason:string){if(lost)alternative?.cancelSnapshot(reason);else snapshot.cancel(reason);}, captureSnapshot():Promise<Blob>{
     if(disposed)return Promise.reject(new Error('Kamera sudah ditutup.'));
     if(lost)return alternative?alternative.captureSnapshot():Promise.reject(new Error('Kamera belum siap.'));
     return snapshot.request();

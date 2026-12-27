@@ -59,7 +59,7 @@ function wardrobe(f:Frame,key:string,i:number,side:number,short=false){
   const w=.64;
   casework(f,w,2.842,.543,'walnut',.024);
   f.box('wenge',0,1.427,-.513,.594,2.776,.012);
-  for(const h of [.285,.663,2.224,2.463])f.box('timber',0,h,-.264,.591,.028,.51,true);
+  for(const h of [.285,.663,2.224,2.463])f.box('timber',0,h,-.262,.591,.028,.506,true);
   f.box('ambient',0,2.193,-.133,.573,.018,.026);
   for(const j of sides)f.box('ambient',j*.288,1.439,-.258,.008,1.473,.023);
   f.rod('brass',[-.292,2.054,-.249],[.292,2.054,-.249],.023);

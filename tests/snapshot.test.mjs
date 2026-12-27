@@ -69,8 +69,8 @@ test('actual view wiring captures only after WebGL render and retains non-preser
   try{
     assert.equal(attrs.preserveDrawingBuffer,false);assert.equal(view.mode,'webgl');
     frame();assert.deepEqual(events,['webgl-render']);events.length=0;
-    const pending=view.captureSnapshot();assert.deepEqual(events,[]);assert.equal(frameCount,1);
-    frame();assert.deepEqual(events,['webgl-render','encode']);const expected=png();view.canvas.callbacks[0](expected);assert.equal(await pending,expected);
+    const pending=view.captureSnapshot();assert.equal(view.needsSnapshotFrame,true);assert.deepEqual(events,[]);assert.equal(frameCount,1);
+    frame();assert.equal(view.needsSnapshotFrame,false);assert.deepEqual(events,['webgl-render','encode']);const expected=png();view.canvas.callbacks[0](expected);assert.equal(await pending,expected);
     events.length=0;frame();assert.deepEqual(events,['webgl-render']);
     const gpu=view.canvas,lossPending=view.captureSnapshot();gpu.dispatchEvent(new Event('webglcontextlost',{cancelable:true}));
     await assert.rejects(lossPending,/grafis|terputus/i);assert.equal(view.mode,'canvas');assert.notEqual(view.canvas,gpu);
@@ -107,4 +107,31 @@ test('actual game capture path invokes queued renderer and PNG downloader withou
   assert.match(main,/downloadSnapshot\s*\(/);
   assert.match(main,/F8/);
   assert.match(source('src/ui/index.ts'),/Ambil foto\s*\(PNG\)/);
+});
+
+test('camera outdoor depth range materially improves conventional 24-bit quantization while close interaction keeps .055 m plane',()=>{
+ const {CAMERA_NEAR,CAMERA_CLOSE_NEAR,nearPlaneFor}=moduleFor('src/render.ts',{}, {'./art/visuals.ts':{setupVisuals(){},mapSurface(){}}});
+ const zone={id:'GF_TEST',min:[-2,0,-2],max:[2,3,2],anchor:[0,0,0],floor:0,label:'room'};
+ assert.equal(nearPlaneFor([0,1.65,0],[zone]),CAMERA_CLOSE_NEAR);
+ assert.equal(nearPlaneFor([2.2,1.65,0],[zone]),CAMERA_CLOSE_NEAR);
+ assert.equal(nearPlaneFor([40,1.65,0],[zone]),CAMERA_NEAR);
+ assert.equal(nearPlaneFor([10,1.2,10],[],[{position:[10,0,10]}]),CAMERA_CLOSE_NEAR);
+ assert.equal(CAMERA_CLOSE_NEAR,.055);assert.equal(CAMERA_NEAR,.12);
+ // Evaluate real Three.js projection matrices, conventional normalised depth.
+ const step=(near,far,z)=>{
+  const camera=new T.PerspectiveCamera(55,1,near,far);
+  const depth=d=>(new T.Vector3(0,0,-d).project(camera).z+1)*.5;
+  return 1/((depth(z+.01)-depth(z))/.01*(2**24-1));
+ };
+ for(const far of [95,180,220]){
+   const d=far-1,old=step(CAMERA_CLOSE_NEAR,far,d),now=step(CAMERA_NEAR,far,d);
+   assert.ok(old/now>2.17&&old/now<2.19,JSON.stringify({far,old,now}));
+ }
+});
+test('snapshot queue reports distinct frame wait and encoding wait, and cancelled callback cannot revive a request',async()=>{
+ const {queue,t,callbacks}=queueFixture();
+ const a=queue.request();t.fire([...t.active.keys()][0]);await assert.rejects(a,/frame kamera habis/i);
+ const b=queue.request();queue.rendered();t.fire([...t.active.keys()][0]);await assert.rejects(b,/enkode PNG habis/i);
+ const c=queue.request();queue.rendered();queue.cancel('hidden');await assert.rejects(c,/hidden/);
+ callbacks.at(-1)(png());assert.equal(t.active.size,0);
 });

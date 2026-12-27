@@ -1,10 +1,12 @@
-import type { Piece, V3, World } from '../../contract.ts';
+import type { Entity, Piece, V3, World } from '../../contract.ts';
 
 /** Local metres, +Z front; cardinal lot orientations swap dimensions so
  * static boxes remain aligned and renderer/collision agree. */
 export interface HomeKit {
   box(name: string, zone: string, position: V3, size: V3, material: string, collider?: boolean, surface?: string): Piece;
-  zone(name: string, label: string, x1: number, x2: number, z1: number, z2: number, anchor: V3): string;
+  zone(name: string, label: string, x1: number, x2: number, z1: number, z2: number, anchor: V3, floor?: number, ceiling?: number): string;
+  bind(name:string,zone:string,kind:Entity['kind'],label:string,position:V3,parts:Piece[],extra?:Partial<Entity>):void;
+  stair(x1:number,x2:number,z1:number,z2:number,from:number,to:number,direction:'x+'|'x-'|'z+'|'z-'):void;
   /** center is geometric leaf centre; axis is horizontal wall run. */
   door(name: string, zone: string, center: V3, width: number, height: number, axis?: 'x' | 'z'): void;
   /** Opening centre is on the wall mid-plane. Caller owns solid wall/glazing collision. */
@@ -37,17 +39,41 @@ export function createHomeKit(world: World, plotId: string, centerX: number, cen
     world.pieces.push(piece);
     return piece;
   };
-  const zone: HomeKit['zone'] = (name, label, x1, x2, z1, z2, anchor) => {
+  const zone: HomeKit['zone'] = (name, label, x1, x2, z1, z2, anchor, floor=0, ceiling=3.4) => {
     const id = zonePrefix + key(name).toUpperCase();
-    const a = positionOf([x1, -.08, z1]);
-    const b = positionOf([x2, 3.4, z2]);
+    const a = positionOf([x1, floor-.08, z1]);
+    const b = positionOf([x2, ceiling, z2]);
     world.zones.push({
       id, label: 'Vila ' + plotId + ' - ' + label,
-      min: [Math.min(a[0], b[0]), -.08, Math.min(a[2], b[2])],
-      max: [Math.max(a[0], b[0]), 3.4, Math.max(a[2], b[2])],
-      anchor: positionOf(anchor), floor: 0,
+      min: [Math.min(a[0], b[0]), floor-.08, Math.min(a[2], b[2])],
+      max: [Math.max(a[0], b[0]), ceiling, Math.max(a[2], b[2])],
+      anchor: positionOf(anchor), floor,
     });
     return id;
+  };
+  const bind: HomeKit['bind'] = (name,zoneId,kind,label,position,parts,extra={})=>{
+    const id=prefix+key(name);
+    for(const p of parts){
+      p.parent=id;p.role='FUNCTIONAL';
+      if(kind==='light'&&world.palette[p.material]?.emissive){
+        const material=p.material+'@'+id;
+        world.palette[material]={...world.palette[p.material]};p.material=material;
+      }
+    }
+    const e:Entity={...extra,id,zone:zoneId,kind,label,position:positionOf(position),pieces:parts.map(p=>p.id)};
+    if(extra.anchor)e.anchor=positionOf(extra.anchor);
+    if(extra.exit)e.exit=positionOf(extra.exit);
+    if(extra.angle!==undefined)e.angle=extra.angle-sign*Math.PI/2;
+    if(extra.travel)e.travel=[-sign*extra.travel[2],extra.travel[1],sign*extra.travel[0]];
+    world.entities.push(e);
+  };
+  const stair: HomeKit['stair'] = (x1,x2,z1,z2,from,to,direction) => {
+    const a=positionOf([x1,from,z1]),b=positionOf([x2,to,z2]);
+    const dx=direction==='x+'?1:direction==='x-'?-1:0;
+    const dz=direction==='z+'?1:direction==='z-'?-1:0;
+    const worldDir=dx!==0?(dx*sign>0?'z+':'z-'):(-dz*sign>0?'x+':'x-');
+    world.stairs.push({min:[Math.min(a[0],b[0]),from,Math.min(a[2],b[2])],
+      max:[Math.max(a[0],b[0]),to,Math.max(a[2],b[2])],from,to,direction:worldDir});
   };
   const door: HomeKit['door'] = (name, zoneId, center, width, height, axis = 'x') => {
     const id = prefix + 'door.' + key(name);
@@ -113,5 +139,5 @@ export function createHomeKit(world: World, plotId: string, centerX: number, cen
     detail('downpipe', end, (topY + bottomY) / 2 - center[1], -.21, .085, topY - bottomY, .085);
     detail('downpipe-shoe', end, bottomY + .043 - center[1], -.10, .085, .086, .25);
   };
-  return { box, zone, door, windowDetails, roofDrain };
+  return { box, zone, bind, stair, door, windowDetails, roofDrain };
 }

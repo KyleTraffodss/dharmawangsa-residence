@@ -1,90 +1,152 @@
 import type {SoundScene} from './types';
 import type {VehicleState} from '../game/types';
+import {createFxAudio} from './audio-fx.ts';
 
 const MAX_VOICES=4;
-const RANGE=28;
+const RANGE=36;
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 type Voice={
-  kind:VehicleState['kind']; fundamental:OscillatorNode; harmonic:OscillatorNode;
+  kind:VehicleState['kind']; own:boolean; fundamental:OscillatorNode; harmonic:OscillatorNode;
   lowpass:BiquadFilterNode; mix:GainNode; harmonicGain:GainNode;
-  level:GainNode; pan:PannerNode; speed:number; at:number;
+  level:GainNode; pan:PannerNode; speed:number; at:number; lastBrake:number;
 };
 
-/** Original synthetic engines, emitted from the occupied vehicle rather than
- * the camera. The multiplier/lowpass varies with speed and inferred load.
- * No recorded engine or external assets; the caller owns the audio context. */
-export function createVehicleAudio(c:AudioContext,out:AudioNode){
+/** Original synthetic engines. Two audio-rate layers per vehicle preserve
+ * the voice budget: low engine body plus a clearly audible exhaust harmonic
+ * for small laptop speakers (not dependent on sub-bass reproduction).
+ * Estimated gear/load and lift-off shape the spectrum without recordings. */
+export function engineTone(kind:VehicleState['kind'],speed:number,acceleration:number){
+  const motor=kind==='motor';
+  const v=clamp(Number.isFinite(speed)?Math.abs(speed):0,0,32);
+  const load=clamp((Number.isFinite(acceleration)?acceleration:0)/4,0,1);
+  const release=clamp((Number.isFinite(acceleration)?-acceleration:0)/6,0,1);
+  // Gentle, continuous RPM dips approaching gearbox shift speeds, not a
+  // pitch click or discontinuous sawtooth reset.
+  const shift=motor?2.8*Math.tanh(Math.max(0,v-7)):
+    9*Math.tanh(Math.max(0,v-4.8))+9*Math.tanh(Math.max(0,v-9));
+  const pitch=(motor?86:61)+v*(motor?8.2:6.2)-shift+load*(motor?26:20);
+  return {
+    pitch,
+    harmonic:pitch*(motor?2.50:3),
+    cutoff:(motor?910:740)+v*(motor?58:42)+load*380,
+    harmonicGain:(motor?.43:.40)+load*.17,
+    level:(.86+.14*load)*(1-.14*release),
+  };
+}
+export function createVehicleAudio(c:AudioContext,out:AudioNode,playerOut?:AudioNode){
   const voices=new Map<string,Voice>();
+  const retiring=new Set<Voice>();
+  const fx=createFxAudio(c,out);
+  let dead=false;
+  // A shaped pulse train sounds like repeated combustion, not a pair of
+  // pure beeps. Browser PeriodicWave uses band-limited harmonics and both
+  // models share a cached timbre. The standard waves provide a fallback.
+  const pulse=(amplitudes:number[])=>{
+    if(typeof c.createPeriodicWave!=='function')return undefined;
+    const real=new Float32Array(amplitudes.length+1),imag=new Float32Array(amplitudes.length+1);
+    amplitudes.forEach((amp,i)=>{const phase=(i+1)*.16;real[i+1]=amp*Math.cos(phase);imag[i+1]=amp*Math.sin(phase);});
+    return c.createPeriodicWave(real,imag);
+  };
+  const combustion={
+    car:pulse([1,.49,.30,.15,.08,.045,.03]),
+    motor:pulse([1,.72,.52,.37,.25,.17,.11,.07,.04]),
+  };
   function glide(param:AudioParam,value:number,time=.075){
     param.setTargetAtTime(value,c.currentTime,time);
   }
-  function make(v:VehicleState):Voice{
+  function make(v:VehicleState,own:boolean):Voice{
     const fundamental=c.createOscillator(),harmonic=c.createOscillator();
     const lowpass=c.createBiquadFilter(),mix=c.createGain(),harmonicGain=c.createGain();
     const level=c.createGain(),pan=c.createPanner();
-    const motor=v.kind==='motor';
+    const motor=v.kind==='motor',tone=engineTone(v.kind,v.speed,0);
     fundamental.type=motor?'sawtooth':'triangle';
     harmonic.type=motor?'triangle':'sawtooth';
-    fundamental.frequency.value=motor?53:34;
-    harmonic.frequency.value=motor?106:68;
-    harmonicGain.gain.value=motor?.16:.25;
-    lowpass.type='lowpass';lowpass.frequency.value=motor?440:260;
-    lowpass.Q.value=.55;
-    mix.gain.value=.5;level.gain.value=0;
+    const timbre=combustion[v.kind];
+    if(timbre)fundamental.setPeriodicWave(timbre);
+    fundamental.frequency.value=tone.pitch;
+    harmonic.frequency.value=tone.harmonic;
+    harmonicGain.gain.value=tone.harmonicGain;
+    lowpass.type='lowpass';lowpass.frequency.value=tone.cutoff;
+    lowpass.Q.value=.6;
+    mix.gain.value=.65;level.gain.value=0;
     pan.panningModel='equalpower';pan.distanceModel='inverse';
-    pan.refDistance=2.4;pan.maxDistance=RANGE;pan.rolloffFactor=1.15;
+    pan.refDistance=3.2;pan.maxDistance=RANGE;pan.rolloffFactor=1.02;
     pan.positionX.value=v.position[0];pan.positionY.value=v.position[1]+.6;
     pan.positionZ.value=v.position[2];
     fundamental.connect(mix);harmonic.connect(harmonicGain);harmonicGain.connect(mix);
-    mix.connect(lowpass);lowpass.connect(level);level.connect(pan);pan.connect(out);
+    mix.connect(lowpass);lowpass.connect(level);level.connect(pan);pan.connect(own&&playerOut?playerOut:out);
     fundamental.start();harmonic.start();
-    return {kind:v.kind,fundamental,harmonic,lowpass,mix,harmonicGain,level,pan,
-      speed:Math.abs(v.speed),at:c.currentTime};
+    return {kind:v.kind,own,fundamental,harmonic,lowpass,mix,harmonicGain,level,pan,
+      speed:Math.abs(v.speed),at:c.currentTime,lastBrake:-Infinity};
+  }
+  function disconnect(v:Voice){
+    retiring.delete(v);
+    for(const node of [v.fundamental,v.harmonic,v.harmonicGain,v.mix,v.lowpass,v.level,v.pan])node.disconnect();
   }
   function stop(v:Voice,immediate=false){
     const t=c.currentTime;
     if(immediate){
-      v.fundamental.stop();v.harmonic.stop();
-      for(const node of [v.fundamental,v.harmonic,v.harmonicGain,v.mix,v.lowpass,v.level,v.pan])node.disconnect();
+      v.harmonic.onended=null;
+      v.fundamental.stop();v.harmonic.stop();disconnect(v);
       return;
     }
     v.level.gain.cancelScheduledValues(t);v.level.gain.setTargetAtTime(0,t,.026);
-    // Disconnect downstream after the oscillators finish fading; no timers
-    // survive a suspended context and no active oscillator is recycled.
-    v.harmonic.onended=()=>{
-      for(const node of [v.fundamental,v.harmonic,v.harmonicGain,v.mix,v.lowpass,v.level,v.pan])node.disconnect();
-    };
+    // Bounded retirement and no JS timers; even a suspended context retains
+    // at most four short fading voices, all disconnected on disposal.
+    if(retiring.size>=MAX_VOICES)stop(retiring.values().next().value!,true);
+    retiring.add(v);
+    v.harmonic.onended=()=>disconnect(v);
     v.fundamental.stop(t+.14);v.harmonic.stop(t+.14);
   }
   function update(s:SoundScene){
-    const active=(s.vehicles??[]).filter(v=>v.occupied&&Number.isFinite(v.speed))
+    if(dead)return;
+    const audible=!s.settings.muted&&s.settings.master>0&&s.settings.sfx>0;
+    const active=audible?(s.vehicles??[]).filter(v=>
+        (v.engineOn??(v.occupied||v.driver==='ai'||v.id===s.playerVehicle))&&Number.isFinite(v.speed)&&v.position.every(Number.isFinite))
       .map(v=>({v,d:Math.hypot(v.position[0]-s.position[0],v.position[1]-s.position[1],v.position[2]-s.position[2])}))
       .filter(({v,d})=>d<RANGE||v.id===s.playerVehicle)
-      .sort((a,b)=>(a.v.id===s.playerVehicle?-1:b.v.id===s.playerVehicle?1:a.d-b.d))
-      .slice(0,MAX_VOICES);
+      .sort((a,b)=>Number(b.v.id===s.playerVehicle)-Number(a.v.id===s.playerVehicle)||a.d-b.d)
+      .slice(0,MAX_VOICES):[];
     const keep=new Set(active.map(({v})=>v.id));
     for(const [id,voice] of voices)if(!keep.has(id)){stop(voice);voices.delete(id);}
     for(const {v,d} of active){
+      const own=v.id===s.playerVehicle;
       let voice=voices.get(v.id);
       if(voice&&voice.kind!==v.kind){stop(voice);voices.delete(v.id);voice=undefined;}
-      if(!voice){voice=make(v);voices.set(v.id,voice);}
+      if(!voice){voice=make(v,own);voices.set(v.id,voice);}
+      else if(voice.own!==own){voice.own=own;if(playerOut){voice.pan.disconnect();voice.pan.connect(own?playerOut:out);}}
       const speed=clamp(Math.abs(v.speed),0,32),dt=Math.max(.04,c.currentTime-voice.at);
-      const load=clamp((speed-voice.speed)/dt/4,0,1);voice.speed=speed;voice.at=c.currentTime;
-      const motor=v.kind==='motor';
-      // Smoothly changing engine pitch with gentle gear/load character.
-      const pitch=(motor?53:34)+speed*(motor?4.2:2.35)+load*(motor?15:9);
-      glide(voice.fundamental.frequency,pitch);
-      glide(voice.harmonic.frequency,pitch*(motor?2:1.5));
-      glide(voice.lowpass.frequency,(motor?410:250)+speed*(motor?29:18)+load*260);
-      glide(voice.harmonicGain.gain,(motor?.16:.25)+load*.1);
-      const tail=clamp((RANGE-d)/5,0,1);
-      const own=v.id===s.playerVehicle;
-      glide(voice.level.gain,(own?.11:.085)*(own?1:tail)*(.7+.3*load),.045);
-      glide(voice.pan.positionX,v.position[0],.035);
-      glide(voice.pan.positionY,v.position[1]+.6,.035);
-      glide(voice.pan.positionZ,v.position[2],.035);
+      const previous=voice.speed,acceleration=(speed-previous)/dt;
+      voice.speed=speed;voice.at=c.currentTime;
+      const tone=engineTone(v.kind,speed,acceleration);
+      const flutter=1+.009*Math.sin(c.currentTime*13.3+v.id.length)+.004*Math.sin(c.currentTime*7.1);
+      glide(voice.fundamental.frequency,tone.pitch*flutter,.055);
+      glide(voice.harmonic.frequency,tone.harmonic*flutter,.055);
+      glide(voice.lowpass.frequency,tone.cutoff);
+      glide(voice.harmonicGain.gain,tone.harmonicGain);
+      const tail=clamp((RANGE-d)/8,0,1);
+      // Listener sits in the occupied cabin; other running engines remain spatial
+      // with inverse attenuation. Parked unoccupied engines stay off unless explicitly started.
+      glide(voice.level.gain,(own?.31:.24)*(own?1:tail)*tone.level,.045);
+      const p=own?s.position:v.position;
+      glide(voice.pan.positionX,p[0],.035);
+      glide(voice.pan.positionY,p[1]+(own?0:.6),.035);
+      glide(voice.pan.positionZ,p[2],.035);
+      // Player braking is driven by the input cue. Nearby AI vehicles use
+      // inferred meaningful deceleration with cooldown; ordinary coasting
+      // and remote traffic do not emit tyre squeals.
+      if(!own&&v.driver==='ai'&&previous>3&&acceleration<-3.3&&d<18&&c.currentTime-voice.lastBrake>.9){
+        voice.lastBrake=c.currentTime;
+        fx.cue(v.kind==='motor'?'brake:motor':'brake',v.position,clamp(-acceleration/9,.3,.78));
+      }
     }
   }
-  function dispose(){for(const voice of voices.values())stop(voice,true);voices.clear();}
-  return {update,dispose};
+  function clear(){
+    for(const voice of [...voices.values(),...retiring])stop(voice,true);
+    voices.clear();retiring.clear();fx.clear();
+  }
+  function dispose(){
+    if(dead)return;dead=true;clear();fx.dispose();
+  }
+  return {update,clear,dispose};
 }

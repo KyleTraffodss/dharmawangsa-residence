@@ -57,6 +57,16 @@ function poseGround(state:VehicleState,position:V3,yaw:number,scene:SceneIndex,o
   }
   return ground;
 }
+/** Moving world fixtures must respect live vehicle hulls, not only the walker. */
+export function vehicleObstructsBoxes(state:VehicleState,boxes:readonly Box[]):boolean{
+  const hull=footprintBox(state,state.position,state.yaw);
+  return boxes.some(b=>b.piece.collider&&hull.overlaps(b,.001));
+}
+/** Saved parking uses the same footprint, surface and collision constraints as driving. */
+export function parkedPoseSafe(state:VehicleState,scene:SceneIndex,others:readonly VehicleState[]):boolean{
+  const ground=poseGround(state,state.position,state.yaw,scene,others);
+  return ground!==undefined&&Math.abs(ground-state.position[1])<.01;
+}
 /** Native fixed-step bicycle simulation, with conservative swept oriented box
  * contacts. Positive input.right turns toward the world-relative right axis.
  * All speed, suspension and wheel angles are SI metres/seconds/radians. */

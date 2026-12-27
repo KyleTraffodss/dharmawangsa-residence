@@ -46,19 +46,38 @@ function chamber(c:AudioContext){
   }
   return b;
 }
-function graph(c:AudioContext){
+/** QA-only scalar analyser metrics. No waveform is exposed, retained or
+ * recorded; these are local samples solely of this game's own audio graph. */
+export function readAudioMeter(node:AnalyserNode,sampleRate:number){
+  const samples=new Float32Array(node.fftSize),frequencies=new Float32Array(node.frequencyBinCount);
+  node.getFloatTimeDomainData(samples);node.getFloatFrequencyData(frequencies);
+  let square=0,peak=0,dominantDb=-Infinity,dominantHz=0;
+  for(const x of samples){if(!Number.isFinite(x))continue;square+=x*x;peak=Math.max(peak,Math.abs(x));}
+  for(let i=1;i<frequencies.length;i++){
+    const hz=i*sampleRate/node.fftSize,db=frequencies[i];
+    if(hz>=80&&hz<=4000&&Number.isFinite(db)&&db>dominantDb){dominantDb=db;dominantHz=hz;}
+  }
+  return {rms:Math.sqrt(square/samples.length),peak,dominantHz,dominantDb:Number.isFinite(dominantDb)?dominantDb:null};
+}
+const silentMeter=()=>({rms:0,peak:0,dominantHz:0,dominantDb:null});
+function graph(c:AudioContext,diagnostics=false){
   const gain=(to:AudioNode,v=1)=>{const g=c.createGain();g.gain.value=v;g.connect(to);return g;};
   const filter=(to:AudioNode)=>{
     const f=c.createBiquadFilter();f.type='lowpass';f.Q.value=-2;f.frequency.value=17000;f.connect(to);return f;
   };
   const limit=c.createDynamicsCompressor();
   limit.threshold.value=-12;limit.knee.value=6;limit.ratio.value=12;limit.attack.value=.003;limit.release.value=.13;
-  limit.connect(c.destination);
+  const tap=(to:AudioNode)=>{
+    const a=c.createAnalyser();a.fftSize=4096;a.smoothingTimeConstant=0;a.connect(to);return a;
+  };
+  const output=diagnostics?tap(c.destination):undefined;
+  limit.connect(output??c.destination);
   const master=gain(limit,0),ui=gain(master,0),active=gain(master,0),sub=filter(active);
   const fx=gain(sub,0),ambience=gain(sub,0),outdoor=filter(ambience),room=gain(fx,0);
   const echo=c.createConvolver();echo.normalize=false;echo.buffer=chamber(c);echo.connect(room);
   const dry=gain(fx);dry.connect(echo);
-  return {gain,filter,master,active,ui,fx,ambience,sub,outdoor,room,dry};
+  const meters=output?{output,own:tap(fx),traffic:tap(fx)}:undefined;
+  return {gain,filter,master,active,ui,fx,ambience,sub,outdoor,room,dry,meters};
 }
 type Graph=ReturnType<typeof graph>;
 type Voice={source:AudioBufferSourceNode; channel:GainNode; panner?:PannerNode; lowpass?:BiquadFilterNode;key:string;ends?:number};
@@ -69,7 +88,7 @@ function spatial(c:AudioContext,to:AudioNode,p:V3){
   const a=c.createPanner();a.panningModel='equalpower';a.distanceModel='inverse';a.refDistance=1.45;a.rolloffFactor=1.08;a.maxDistance=35;
   a.positionX.value=p[0];a.positionY.value=p[1];a.positionZ.value=p[2];a.connect(to);return a;
 }
-export function createAudio(){
+export function createAudio(diagnostics=false){
   let c:AudioContext|undefined,g:Graph|undefined;
   let vehicle:ReturnType<typeof createVehicleAudio>|undefined, ambient:ReturnType<typeof createAmbienceAudio>|undefined, fx:ReturnType<typeof createFxAudio>|undefined, music:ReturnType<typeof createMusicAudio>|undefined;
   let live=false,dead=false,loading=false,silenceTimer=0;
@@ -98,12 +117,13 @@ export function createAudio(){
   async function unlock(prefs?:Settings){
     if(dead||typeof AudioContext==='undefined')return;
     clearTimeout(silenceTimer);
-    if(!c){c=new AudioContext({latencyHint:'interactive'});g=graph(c);
-      vehicle=createVehicleAudio(c,g.fx); ambient=createAmbienceAudio(c,g.gain(g.ambience,.25));
+    if(!c){c=new AudioContext({latencyHint:'interactive'});g=graph(c,diagnostics);
+      vehicle=createVehicleAudio(c,g.meters?.traffic??g.fx,g.meters?.own); ambient=createAmbienceAudio(c,g.gain(g.ambience,.25));
       fx=createFxAudio(c,g.fx); music=createMusicAudio(c,g.active);
     }
     const ctx=c;
-    if(scene&&prefs)scene={...scene,settings:prefs};
+    // A fresh Play transition must not replay a prior mode or exit scene.
+    clearScene();
     live=true;apply(prefs??settings);
     glide(g!.active.gain,1,ctx,.06);
     if(!loading){
@@ -112,7 +132,21 @@ export function createAudio(){
         void load(name,ctx).catch(()=>{/* Missing/unsupported compressed audio must not block play. */});
     }
     if(ctx.state!=='running')await ctx.resume();
-    if(live&&scene)update({...scene,settings:prefs??settings});
+    if(live&&scene)update({...scene,settings});
+  }
+  // Some hosted/embedded browsers defer resume() after the initial Play
+  // event. A subsequent trusted keyboard or pointer input resumes while
+  // still playing, rather than leaving the scene silently suspended.
+  function retryUnlock(e:Event){
+    if(!e.isTrusted||!live||dead||!c||c.state==='running'||c.state==='closed')return;
+    const ctx=c;
+    void ctx.resume().then(()=>{
+      if(live&&!dead&&c===ctx&&scene)update(scene);
+    }).catch(()=>{/* Later trusted gestures may retry. */});
+  }
+  if(typeof document!=='undefined'){
+    document.addEventListener('pointerdown',retryUnlock,true);
+    document.addEventListener('keydown',retryUnlock,true);
   }
   function stop(v:Voice){
     if(!c)return;
@@ -120,11 +154,19 @@ export function createAudio(){
     v.channel.gain.cancelScheduledValues(time);v.channel.gain.setTargetAtTime(0,time,.025);
     try{v.source.stop(Math.min(v.ends??Infinity,time+.14));}catch{ /* already ended */ }
   }
+  function clearScene(){
+    scene=undefined;vehicle?.clear();fx?.clear();
+    for(const v of [...continuous.values(),...shorts]){
+      v.source.onended=null;
+      try{v.source.stop();}catch{/* already ended */}
+      v.source.disconnect();v.channel.disconnect();v.panner?.disconnect();v.lowpass?.disconnect();
+    }
+    continuous.clear();shorts.clear();lastPlayed.clear();
+  }
   function suspend(){
+    live=false;clearScene();
     if(!c||!g)return;
-    live=false;
     glide(g.active.gain,0,c,.017);
-    for(const v of shorts)stop(v);
     window.clearTimeout(silenceTimer);
     silenceTimer=window.setTimeout(()=>{if(c&&!dead&&!live)void c.suspend().catch(()=>{});},110);
   }
@@ -158,7 +200,7 @@ export function createAudio(){
     const foot=base.startsWith('step_');
     if(t-(lastPlayed.get(base)??-1)<(foot?.132:.038))return;
     lastPlayed.set(base,t);
-    if(!bank.foley||['horn','brake','impact'].includes(id)){fx?.cue(id,position,level);return;}
+    if(!bank.foley||/^(?:(?:horn|brake)(?::motor)?|impact)$/.test(id)){fx?.cue(id,position,level);return;}
     let key=foot?base+'_'+((stepNo++)%3):base;
     if(!Object.hasOwn(bank.foley.marks,key)){fx?.cue(id,position,level);return;}
     if(shorts.size>=12){
@@ -222,10 +264,22 @@ export function createAudio(){
   }
   function dispose(){
     dead=true;live=false;clearTimeout(silenceTimer);
+    if(typeof document!=='undefined'){
+      document.removeEventListener('pointerdown',retryUnlock,true);
+      document.removeEventListener('keydown',retryUnlock,true);
+    }
     vehicle?.dispose();ambient?.dispose();fx?.dispose();music?.dispose();
     for(const v of [...continuous.values(),...shorts]){v.source.onended=null;v.source.disconnect();v.source.stop();}
     continuous.clear();shorts.clear();for(const name in bank)delete bank[name];
     if(c&&c.state!=='closed')void c.close().catch(()=>{});c=undefined;g=undefined;
   }
-  return {unlock,suspend,cue,update,dispose};
+  function diagnosticsSnapshot(){
+    if(!diagnostics)return undefined;
+    const meters=g?.meters, running=c?.state==='running';
+    const meter=(n:AnalyserNode|undefined)=>running&&n&&c?readAudioMeter(n,c.sampleRate):silentMeter();
+    return {state:c?.state??'uninitialized',live,sampleRate:c?.sampleRate??0,
+      muted:!!settings.muted,master:settings.master,sfx:settings.sfx,
+      own:meter(meters?.own),traffic:meter(meters?.traffic),output:meter(meters?.output)};
+  }
+  return {unlock,suspend,cue,update,dispose,diagnosticsSnapshot};
 }

@@ -9,6 +9,7 @@ import { createAudio } from './ui/audio.ts';
 import type { UIView } from './ui/types.ts';
 import { createFrameProfile } from './game/frame-profile.ts';
 import { createFramePacer } from './game/frame-pacing.ts';
+import { retainVehicleMovement } from './game/control-transition.ts';
 import { downloadSnapshot } from './game/snapshot.ts';
 
 const host=document.querySelector<HTMLElement>('#world')!;
@@ -33,7 +34,7 @@ const view: UIView={mode:'loading',settings,environment:{hour:15.8,weather:'clea
 let game:ReturnType<typeof makeGame> | undefined, display:ReturnType<typeof createView>|undefined;
 let normalGame:typeof game,creativeGame:typeof game,explorationStarted=false;
 const store=new SaveStore();
-const audio=createAudio();
+const audio=createAudio(import.meta.env.DEV&&new URLSearchParams(location.search).get('qa')==='estate');
 let save:Awaited<ReturnType<typeof store.read>>=null;
 let creativeSave:Awaited<ReturnType<typeof store.read>>=null, noteUntil=0, touchForward=0,touchSide=0,joyLookX=0,joyLookY=0;
 let lastTarget='', selected=0, lastAutosave=0, pointerOwned=false, showHelp=true;
@@ -63,7 +64,7 @@ function paintUI(){
     view.position=[...game.player.position] as V3;view.yaw=game.cameraYaw;
     view.driving=game.vehicle?{kind:game.vehicle.kind,speedKmh:Math.round(Math.abs(game.vehicle.speed)*3.6),reversing:game.vehicle.speed<-.1}:undefined;
     view.held=game.held?.label;view.posture=game.player.mode;
-    const vehicleTarget=game.vehicle??game.nearVehicle;
+    const componentTarget=game.target?.id.startsWith("car.")&&game.nearVehicle?.id==="estate.hero-car"; const vehicleTarget=game.vehicle??(componentTarget?undefined:game.nearVehicle);
     const target=vehicleTarget?{id:vehicleTarget.id,label:vehicleTarget.kind==='car'?'Mobil':'Motor',detail:undefined}:editor?.selected??game.target;
     if(target?.id!==lastTarget){selected=0;lastTarget=target?.id??'';}
     const acts=game.actions;
@@ -101,11 +102,11 @@ function acquirePointer(){
   }catch{toast('Gunakan Q/R atau tombol panah untuk menoleh.');}
 }
 function play(tryMouse:boolean){
-  view.mode='play';view.panel=undefined;framePacer.reset();clearInput();void audio.unlock(settings).catch(()=>{});if(tryMouse)acquirePointer(); paintUI();
+  view.mode='play';view.panel=undefined;framePacer.reset();clearInput();lastAudio=0;void audio.unlock(settings).catch(()=>{});if(tryMouse)acquirePointer(); paintUI();
 }
 function pause(panel?:UIView['panel']){
   if(view.mode!=='play'&&view.mode!=='photo')return;
-  view.mode='pause';view.panel=panel;framePacer.reset();clearInput();releasePointer();audio.suspend();void flush();paintUI();
+  display?.cancelSnapshot('Pengambilan foto dibatalkan saat permainan dijeda.');view.mode='pause';view.panel=panel;framePacer.reset();clearInput();releasePointer();audio.suspend();void flush();paintUI();
 }
 function applySettings(s:Settings){
   settings=checkedSettings(s);
@@ -122,7 +123,7 @@ function contextAct(verb?:string){
   const id=game.actions[selected]?.id;
   const editing=!!game.creative?.selected,driving=!!game.vehicle;
   const result=game.act(verb??id);
-  if(driving!==!!game.vehicle){selected=0;lastTarget='';clearInput();}
+  if(driving!==!!game.vehicle){selected=0;lastTarget='';retainVehicleMovement(keys,keyboard);touchForward=touchSide=joyLookX=joyLookY=0;game.stop();}
   if(editing!==!!game.creative?.selected){
     // Do not let a held movement key turn an editor nudge into a step on
     // the next frame. The HUD also releases its joystick pointer here.
@@ -141,7 +142,7 @@ function keyboardAction(code:string,down:boolean){
   if(keys.has(code))return;
   keys.add(code);
   if(view.mode!=='play')return;
-  if(code==='KeyH'&&game?.vehicle){audio.cue('horn',game.vehicle.position);return;}
+  if(code==='KeyH'&&game?.vehicle){audio.cue(game.vehicle.kind==='motor'?'horn:motor':'horn',game.vehicle.position);return;}
   const bindings:Record<string,string|undefined>={KeyE:undefined,KeyF:'inspect',KeyX:'alternate',KeyV:'rotate',KeyG:'drop',KeyT:'throw'};
   if(game?.creative?.selected)Object.assign(bindings,{KeyE:'place',KeyF:'reset-placement',KeyX:'recolor',KeyG:'cancel'});
   if(Object.hasOwn(bindings,code))contextAct(bindings[code]);
@@ -258,10 +259,10 @@ const ui=mountUI(overlay,{
   reset(){if(!game)return;if(game.creative?.selected)game.creative.cancel();const ok=game.teleport(world.spawn,world.spawnYaw);selected=0;toast(ok?'Kembali ke gerbang. Kondisi rumah tidak diubah.':'Tidak bisa menemukan titik yang aman.');if(ok)void flush();},
   title(){
     if(game?.creative?.selected)game.creative.cancel();
-    view.mode='title';view.panel=undefined;clearInput();releasePointer();audio.suspend();void flush();
+    display?.cancelSnapshot('Pengambilan foto dibatalkan saat kembali ke menu.');view.mode='title';view.panel=undefined;clearInput();releasePointer();audio.suspend();void flush();
     game=normalGame;view.message=undefined;paintUI();
   },
-  photo(){if(view.mode==='photo'){pause();return;}view.mode='photo';view.panel=undefined;clearInput();releasePointer();paintUI();},
+  photo(){if(view.mode==='photo'){pause();return;}view.mode='photo';view.panel=undefined;clearInput();releasePointer();audio.suspend();paintUI();},
   capture:()=>void capturePhoto(),
   exportSave(){if(game)download(game.creative?'dharmawangsa-kreatif.json':'dharmawangsa-simpanan.json',new Blob([store.export(game.snapshot())],{type:'application/json'}));},
   importSave(file){if(file.size>640_000){toast('Berkas simpanan terlalu besar.');return;}
@@ -298,8 +299,8 @@ function onKey(ev:KeyboardEvent){
   keyboard.set(ev.code,code);keyboardAction(code,true);
 }
 window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKey);
-window.addEventListener('blur',()=>{snapshotGeneration++;if(view.mode==='play')pause();else clearInput();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){snapshotGeneration++;if(view.mode==='play')pause();}});
+window.addEventListener('blur',()=>{snapshotGeneration++;display?.cancelSnapshot('Pengambilan foto dibatalkan saat jendela ditinggalkan.');if(view.mode==='play')pause();else clearInput();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){snapshotGeneration++;display?.cancelSnapshot('Pengambilan foto dibatalkan saat jendela ditinggalkan.');if(view.mode==='play')pause();}});
 document.addEventListener('pointerlockchange',()=>{
   const was=pointerOwned;pointerOwned=document.pointerLockElement===display?.canvas;
   if(was&&!pointerOwned&&view.mode==='play')pause();else paintUI();
@@ -312,7 +313,7 @@ host.addEventListener('wheel',ev=>{
   if(game.actions.length<2)return;
   ev.preventDefault();cycle(Math.sign(ev.deltaY));
 },{passive:false});
-window.addEventListener('pagehide',()=>{snapshotGeneration++;if(view.mode==='play')void flush();});
+window.addEventListener('pagehide',()=>{snapshotGeneration++;display?.cancelSnapshot('Pengambilan foto dibatalkan saat jendela ditinggalkan.');if(view.mode==='play')void flush();});
 const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b));
 const lim=(n:number)=>Math.max(-1,Math.min(1,n));
 let wasBraking=false;
@@ -330,7 +331,7 @@ function input(now:number,dt:number){
   const vehicleAfter=game.vehicle;
   if(vehicleBefore&&vehicleAfter===vehicleBefore&&Math.abs(speedBefore)>2){
     const lost=Math.abs(speedBefore)-Math.abs(vehicleAfter.speed);
-    if(braking&&!wasBraking)audio.cue('brake',vehicleAfter.position,.6);
+    if(braking&&!wasBraking)audio.cue(vehicleAfter.kind==='motor'?'brake:motor':'brake',vehicleAfter.position,.8);
     else if(!braking&&lost>2.7)audio.cue('impact',vehicleAfter.position,Math.min(1,lost/7));
   }
   wasBraking=braking;
@@ -361,7 +362,10 @@ function frame(now:number){
       let sound='';
       if(e.kind==='water'&&!['sink','flush'].includes(effect))sound=/shower/i.test(effect)?'shower':/sprinkler|hose/.test(effect)?effect:'tap';
       if(e.kind==='screen')sound='screen';
-      if(e.kind==='vehicle'&&effect==='engine')sound='engine';
+      if(e.kind==='vehicle'&&effect==='engine'){
+        if(e.id==='car.start'&&game?.vehicles.some(v=>v.id==='estate.hero-car'))return [];
+        sound='engine';
+      }
       if(e.kind==='appliance'||timed)sound=effect;
       if(!sound)return [];
       const level=timed?.6:s.current*(e.kind==='screen'?(s.level??1):1);
@@ -373,9 +377,10 @@ function frame(now:number){
   }
   if(view.message&&now>noteUntil)view.message=undefined;
   if(now-lastHud>110){const hudStart=profileValid?performance.now():0;paintUI();lastHud=now;if(profileValid)hudMs=performance.now()-hudStart;}
-  if(view.mode!=='play'&&now-lastRender<65)return;
+  const captureFrame=display.needsSnapshotFrame;
+  if(!captureFrame&&view.mode!=='play'&&now-lastRender<65)return;
   const fpsLimit=activeGraphics(settings)?.fpsLimit??0;
-  if(!framePacer.shouldRender(now,fpsLimit,view.mode==='play')){
+  if(!framePacer.shouldRender(now,fpsLimit,view.mode==='play')&&!captureFrame){
     if(profileValid&&frameProfile)frameProfile.record({rafMs,inputMs,tickMs:profileTickMs,audioMs,hudMs,renderCpuMs:0,frameCpuMs:performance.now()-frameStart});
     return;
   }
@@ -414,6 +419,7 @@ if(import.meta.env.DEV && new URLSearchParams(location.search).get('qa')==='esta
   void import('./game/qa-state.ts').then(({estateSnapshot})=>{
     Object.defineProperty(window,'__ESTATE_QA__',{ configurable:true,value:Object.freeze({
       snapshot:()=>estateSnapshot(game,view.mode,settings,pointerOwned,qaFrameMs,keys),
+      audio:()=>audio.diagnosticsSnapshot(),
     }) });
   });
 }

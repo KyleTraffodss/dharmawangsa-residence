@@ -1,5 +1,7 @@
 import type { V3, World } from '../../contract.ts';
 import type { HomeKit } from '../estate-homes/kit.ts';
+import { buildInteriorFinish } from './interior-finish.ts';
+import { buildNativeGroundInteractions } from './native-interactions.ts';
 import { detailWorldPosition, type EstateDetailLot } from './layout.ts';
 
 type Opening = {
@@ -83,4 +85,6 @@ export function buildOccupancy(world:World,kit:HomeKit,lot:EstateDetailLot):void
   world.entities.push({id,zone,kind:'light',label:'Lampu ruang keluarga',
     position:detailWorldPosition(lot,fixture.switch),pieces:[lens.id,plate.id],
     initial:lot.seed%2,effect:'light',detail:'Sakelar lampu plafon ruang keluarga.'});
+  buildInteriorFinish(kit,lot);
+  buildNativeGroundInteractions(world,kit,lot);
 }

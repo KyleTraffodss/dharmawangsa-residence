@@ -12,7 +12,7 @@ import {createEstateLOD} from '../src/art/visuals/estate-lod.ts';
 const near=(a,b,label)=>assert.ok(Math.abs(a-b)<.001,label+': '+a+' != '+b);
 const plans={
  A:{rooms:['LIVING','BEDROOM','KITCHEN','BATH'],doors:[['entry',0,1.38,1.8],['bedroom-door',-2.95,1.33,-3.65],['bath-door',4.55,1.33,-3.65]],floor:'foundation',roof:'roof-slab',rear:/^rear-wall$/,side:/^(west|east)-wall$/,glass:/^(west|east|rear)-wall-glass$/,target:'BEDROOM',depth:-8.05,front:[0,1.8]},
- B:{rooms:['LIVING','SUITE','DINING','COURT','SERVICE'],doors:[['interior-suite',-4.075,1.18,-3.45],['interior-dining',4.075,1.18,-3.45],['court-entry',0,1.18,-3.45],['rear-service',0,1.18,-6.85],['rear-exit',0,1.18,-8.98]],floor:'rear-service-floor',roof:'pavilion-roof',rear:/^rear-wall(?:-left|-right)?$/,side:/^(living-(left|right)|suite-outer|dining-outer)(-return)?$/,glass:/^(rear|side)-window-glass$/,target:'SERVICE',depth:-7.5,front:[0,-3.45]},
+ B:{rooms:['LIVING','SUITE','DINING','COURT','SERVICE','BATH'],doors:[['interior-suite',-4.075,1.18,-3.45],['interior-dining',4.075,1.18,-3.45],['court-entry',0,1.18,-3.45],['rear-service',0,1.18,-6.85],['rear-exit',0,1.18,-8.98],['guest-bath',4.32,1.18,-7.89]],floor:'rear-service-floor',roof:'pavilion-roof',rear:/^rear-wall(?:-left|-right)?$/,side:/^(living-(left|right)|suite-outer|dining-outer)(-return)?$/,glass:/^(rear|side)-window-glass$/,target:'SERVICE',depth:-7.5,front:[0,-3.45]},
  C:{rooms:['VERANDA','LIVING','BEDROOM','BATH','KITCHEN','SERVICE'],doors:[['masuk',1,1.15,.35],['kamar',3.94,1.15,-2.8],['mandi',-3.86,1.15,-4.15]],floor:'interior-floor',roof:'roof-main',rear:/^back-wall$/,side:/^side-(solid|base|top)$/,glass:/^(back-wall|side-glass)$/,target:'SERVICE',depth:-7.68,front:[1,.35]},
 };
 function context(w,id,type,facing){
@@ -33,10 +33,10 @@ test('Depth overhaul keeps all villa room/door identities and exact native appro
  const w=buildWorld();
  for(const [id,type,facing] of ESTATE_HOME_ASSIGNMENTS){
   const c=context(w,id,type,facing),{plan,ext,pieces,rect,prefix,local,find,stem}=c;
-  const zones=w.zones.filter(z=>z.id.startsWith('VILLA_'+id+'_'));
+  const zones=w.zones.filter(z=>z.id.startsWith('VILLA_'+id+'_')&&!z.id.includes('_UPPER_'));
   assert.deepEqual(zones.map(z=>z.id.slice(('VILLA_'+id+'_').length)).sort(),[...plan.rooms].sort(),id);
   assert.ok(zones.every(z=>z.floor===0),id+' unsupported extra floor');
-  const doors=w.entities.filter(e=>e.id.startsWith(prefix+'door.'));
+  const doors=w.entities.filter(e=>e.id.startsWith(prefix+'door.')&&!e.id.includes('.door.upper-'));
   assert.equal(doors.length,plan.doors.length,id);
   for(const [name,x,y,z] of plan.doors){
    const e=doors.find(e=>e.id===prefix+'door.'+name);assert.ok(e,id+' lost '+name);
@@ -99,7 +99,7 @@ test('All six villas have genuinely walkable deep rear space through native open
   const c=context(w,id,type,facing),{plan,world,local,prefix,rect}=c;
   const zone=w.zones.find(z=>z.id==='VILLA_'+id+'_'+plan.target);
   assert.ok(zone,id);
-  const open=Object.fromEntries(w.entities.filter(e=>e.kind==='hinge'&&e.id.startsWith(prefix)).map(e=>[e.id,{value:1,current:1}]));
+  const open=Object.fromEntries(w.entities.filter(e=>(e.kind==='hinge'||e.effect==='villa-drive-gate'||e.effect==='villa-ped-gate')&&e.id.startsWith(prefix)).map(e=>[e.id,{value:1,current:1}]));
   // Test starts on the real villa arrival walk; old full estate tests still
   // require traversing all rooms from the preserved original world spawn.
   const start=world([1,.075,6.5]);
