@@ -47,8 +47,9 @@ function plants(){
   }
   // Fictional adjoining plots beyond the boundary, visible through glazing.
   for(const s of both)for(let k=0;k<10;k++){
-    const x=s*(17.4+random()*2.9),z=-15.4+k*4.18;
-    add(k%4===0?'kelapa':'kamboja',x,0,z,1.23+random()*(k%4===0?.39:1.04),true);
+    const x=s*(17.4+random()*2.9),z=k===9?43.2:-15.4+k*4.18;
+    // Last pair belongs behind the opposite neighbor houses, not in street asphalt.
+    add(k%4===0?'kelapa':'kamboja',x,k===9?-.079:0,z,1.23+random()*(k%4===0?.39:1.04),true);
   }
   for(const s of both)for(let k=0;k<10;k++){
     add(k%5===2?'kelapa':'kamboja',-20+k*4.51,0,s<0?-17.57-random()*2.13:27.17+random()*1.95,1.32+random()*(k%5===2?.36:1.28),true);
@@ -119,16 +120,53 @@ export function landscapeGeometry(w:World){
     fallback(f,{base:[0,.513,0],scale:.68,yaw:.811,species:'pisang',far:false});
   }
   const n=new Shop(w,'EXT_STREET');
-  // Deliberately schematic roofs and warm bands, not measured neighbours.
+  // Nonplayable original neighbours: close the roof/eave seam and replace
+  // continuous brown bands with divided timber/shadow panels. Keep every
+  // original silhouette, material, piece slot and collision state unchanged.
+  // One combined mesh per elevation preserves the existing static draw groups.
+  function facade(x:number,z:number,ht:number,axis:'x'|'z',side:number,variant:number,front:boolean){
+    const vertices:V3[]=[],faces:number[][]=[];
+    const span=axis==='x'?7.9:9.83;
+    const extent=axis==='x'?6.25:5.3;
+    function panel(u:number,y:number,width:number,height:number){
+      const thickness=.04,normal=side*(extent+.013);
+      const cx=axis==='x'?x+normal:x+u,cz=axis==='x'?z+u:z+normal;
+      const sx=axis==='x'?thickness:width,sz=axis==='x'?width:thickness;
+      const a=cx-sx*.5,b=cx+sx*.5,c=y-height*.5,d=y+height*.5,e=cz-sz*.5,f=cz+sz*.5;
+      const at=vertices.length;
+      vertices.push([a,c,e],[b,c,e],[b,d,e],[a,d,e],[a,c,f],[b,c,f],[b,d,f],[a,d,f]);
+      for(const face of [[0,3,2,1],[4,5,6,7],[0,4,7,3],[1,2,6,5],[0,1,5,4],[3,7,6,2]])faces.push(face.map(i=>at+i));
+    }
+    function window(u:number,y:number,width:number,height:number){
+      const split=.09,half=(width-split)*.5;
+      panel(u-(half+split)*.5,y,half,height);
+      panel(u+(half+split)*.5,y,half,height);
+    }
+    if(ht>4.8){
+      const count=2+(variant%2),windowWidth=Math.min(1.72,span/(count+1)*.68),glassHeight=1.05+(variant%3)*.10;
+      for(let i=0;i<count;i++)window((i-(count-1)*.5)*span/(count+.45),ht-1.26,windowWidth,glassHeight);
+    }
+    // Ground-floor openings are separate from upper windows. One visible
+    // road-facing elevation has a flush opaque entry/garage screen, never
+    // a pretend empty interior or a new interaction target.
+    for(const s of both)window(s*span*.28,1.57,1.35+(variant%3)*.18,ht>4.8?1.10:1.30);
+    if(front){const wide=variant%4===1;panel(0,wide?1.18:1.14,wide?2.62:1.20,wide?2.30:2.22);}
+    n.mesh('garden.bark',vertices,faces);
+  }
+  let neighbour=0;
   for(const [x,z,ht] of [[-26,-5,5.54],[26,-4,6.46],[-24,13,4.02],[24,13,5.6],[-11,-24,5.6],[6,-25,6.1],[22,-24,7.12],[14,34,6.44],[-6,34,5.08],[-25,34,5.5]]){
     n.box('garden.road',[x,ht*.5,z],[12.5,ht,10.6]);
-    n.box('garden.ochre',[x,ht-.15,z],[13.08,.26,11.2]);
+    // Existing roof starts at ht and has an open underside. The fascia now
+    // reaches exactly ht and the roof footprint, preserving its old lower edge.
+    n.box('garden.ochre',[x,ht-.14,z],[13.16,.28,11.30]);
     n.mesh('garden.ochre',[[x-6.58,ht,z-5.65],[x+6.58,ht,z-5.65],[x+6.58,ht,z+5.65],[x-6.58,ht,z+5.65],[x-2.39,ht+1.86,z],[x+2.39,ht+1.86,z]],
       [[0,4,5,1],[1,5,2],[2,5,4,3],[3,4,0]]);
+    const entryAxis=z<0&&z>-18?'x':'z',entrySide=entryAxis==='x'?-Math.sign(x):z>=28?-1:1;
     for(const s of both){
-      n.box('garden.bark',[x+s*6.262,ht-1.35,z],[.046,1.29,7.9]);
-      n.box('garden.bark',[x,ht-1.35,z+s*5.308],[9.83,1.29,.045]);
+      facade(x,z,ht,'x',s,neighbour+(s>0?1:0),entryAxis==='x'&&s===entrySide);
+      facade(x,z,ht,'z',s,neighbour+(s>0?2:1),entryAxis==='z'&&s===entrySide);
     }
+    neighbour++;
   }
 }
 

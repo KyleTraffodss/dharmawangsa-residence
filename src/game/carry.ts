@@ -1,5 +1,5 @@
 import type * as Rapier from '@dimforge/rapier3d-compat';
-import type { Entity, V3 } from '../contract.ts';
+import { poolsOf, type Entity, type V3 } from '../contract.ts';
 import type { ActionResult, EventSink } from './types.ts';
 import { Box, along, clamp, dist, slideVector, sub, zero } from './geometry.ts';
 import type { SceneIndex } from './scene.ts';
@@ -85,18 +85,22 @@ export class Handling {
     this.simulation=new this.api.World({x:0,y:-9.81,z:0});
     this.simulation.timestep=1/60;
     this.simulation.integrationParameters.maxCcdSubsteps=3;
-    const pool=this.scene.world.pool;
+    const pools=poolsOf(this.scene.world);
+    const exterior=this.scene.world.zones.filter(z=>z.id.startsWith('EXT_'));
+    const x0=Math.min(-80,...exterior.map(z=>z.min[0])),x1=Math.max(80,...exterior.map(z=>z.max[0]));
+    const z0=Math.min(-80,...exterior.map(z=>z.min[2])),z1=Math.max(80,...exterior.map(z=>z.max[2]));
     const floor=(x0:number,x1:number,z0:number,z1:number,y=0)=>{
       this.simulation!.createCollider(this.api!.ColliderDesc.cuboid((x1-x0)/2,.05,(z1-z0)/2)
         .setTranslation((x0+x1)/2,y-.05,(z0+z1)/2));
     };
-    if(!pool)floor(-80,80,-80,80);
-    else{
-      floor(-80,pool.min[0],-80,80);floor(pool.max[0],80,-80,80);
-      floor(pool.min[0],pool.max[0],-80,pool.min[2]);floor(pool.min[0],pool.max[0],pool.max[2],80);
-      floor(pool.min[0],pool.max[0],pool.min[2],pool.max[2],pool.min[1]);
+    // Partition the ground at every basin edge; each cell has exactly one support height.
+    const xs=[...new Set([x0,x1,...pools.flatMap(p=>[p.min[0],p.max[0]])])].sort((a,b)=>a-b);
+    const zs=[...new Set([z0,z1,...pools.flatMap(p=>[p.min[2],p.max[2]])])].sort((a,b)=>a-b);
+    for(let i=1;i<xs.length;i++)for(let j=1;j<zs.length;j++){
+      const pool=this.scene.poolAt((xs[i-1]+xs[i])/2,(zs[j-1]+zs[j])/2);
+      if(xs[i]>xs[i-1]&&zs[j]>zs[j-1])floor(xs[i-1],xs[i],zs[j-1],zs[j],pool?.min[1]??0);
     }
-    for(const b of this.scene.around(0,0,80))this.syncBox(b);
+    for(const b of this.scene.around((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2))this.syncBox(b);
   }
   changed(e:Entity,delta:number){
     if(this.simulation)for(const b of this.scene.boxes.get(e.id)!)this.syncBox(b);
@@ -233,8 +237,9 @@ export class Handling {
           next[1]=Math.max(next[1],floor);d.speed=[0,0,0];settled=true;
         }
       }
-      if(this.scene.inPool(next[0],next[2])&&next[1]<(this.scene.world.pool!.surface+d.size[1]*.32)){
-        next[1]=this.scene.world.pool!.surface+d.size[1]*.32;settled=true;
+      const pool=this.scene.poolAt(next[0],next[2]);
+      if(pool&&next[1]<(pool.surface+d.size[1]*.32)){
+        next[1]=pool.surface+d.size[1]*.32;settled=true;
         this.emit({verb:'splash',id,ok:true,sound:'splash',message:'',position:next});
       }
       if(!next.every(Number.isFinite)||!this.scene.portableSafe(next)){

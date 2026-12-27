@@ -1,4 +1,4 @@
-import type { World } from '../../contract.ts';
+import { poolsOf, type World } from '../../contract.ts';
 import type { ViewFrame } from '../../render.ts';
 import { buildDaylight } from './daylight.ts';
 import { emitters } from './atmosphere.ts';
@@ -17,7 +17,7 @@ for(let i=0;i<2048;i++)waves[i]=Math.sin(i*Math.PI/1024);
 export function canvasLight(world:World){
   const field=buildDaylight(world),faces=new CanvasFaces(),source=canvasMaterials(world);
   const fixtures=emitters(world),shadow=solarAtlas(world);
-  const pool=world.pool;
+  const pools=poolsOf(world);
   let seal=0;
   function shade(pixels:Uint32Array,inverse:Float32Array,f:ViewFrame,camera:CameraData){
     const {w,h,eye,fl,cs,sn,cp,sp}=camera,[ex,ey,ez]=eye;
@@ -29,8 +29,7 @@ export function canvasLight(world:World){
     const direct=day*(1-.89*cloud)*(.21+.09*day),air=.009+cloud*.012;
     const data=faces.store,{atlas}=source;
     const {depth,sx,sz}=shadow(hour);
-    const surface=pool?.surface??-100;
-    const dive=!!pool&&ey<surface-.03&&ex>pool.min[0]&&ex<pool.max[0]&&ez>pool.min[2]&&ez<pool.max[2];
+    const dive=pools.some(pool=>ey<pool.surface-.03&&ex>pool.min[0]&&ex<pool.max[0]&&ez>pool.min[2]&&ez<pool.max[2]);
     for(const lamp of fixtures){
       const {x,y,z}=lamp.p;
       lamp.strength=f.objects[lamp.id]?.current??lamp.initial;
@@ -123,11 +122,15 @@ export function canvasLight(world:World){
     // Planar screen-space approximation: reflect the ray about pool Y and
     // sample the already shaded facade/boundary at the estimated hit depth.
     // No camera or DOM capture; the framebuffer belongs to this raster only.
-    if(!pool||!little||dive||ey<=surface)return;
-    const [left,,front]=pool.min,[right,,rear]=pool.max;
-    const lamp=f.objects['pool.lamp']?.current??0,pump=f.objects['pool.pump']?.current??0;
+    if(!pools.length||!little||dive)return;
     seal=(seal+Math.min(.13,f.dt)*(f.settings.reducedMotion?75:230))%2048;
     const phase=seal|0;
+    for(const pool of pools){
+    const surface=pool.surface,[left,,front]=pool.min,[right,,rear]=pool.max;
+    if(ey<=surface||Math.hypot(Math.max(left-ex,0,ex-right),Math.max(front-ez,0,ez-rear))>23)continue;
+    const lamp=f.objects[pool.lampId??'pool.lamp']?.current??0,pump=f.objects[pool.pumpId??'pool.pump']?.current??0;
+    const legacy=(pool.id??'pool')==='pool';
+    const limits=legacy?[-15,1,8.14,16.7]:[left-4,right+4,front-4,rear+4];
     for(let row=0;row<h;row++){
       const uy=(.5*(h-1)-row)*spacing,up=sp+cp*uy,forward=cp-sp*uy;
       if(up>=-.003)continue;
@@ -142,7 +145,7 @@ export function canvasLight(world:World){
         const side=(px-mid)*spacing,x=x0+cs*t*side,z=z0-sn*t*side;
         if(x<left||x>right||z<front||z>rear)continue;
         const rx=cs*side-sn*forward,rz=-sn*side-cs*forward;
-        const dist=Math.min(rx>0?(1-ex)/rx:(-15-ex)/rx,rz>0?(16.7-ez)/rz:(8.14-ez)/rz);
+        const dist=Math.min(rx>0?(limits[1]-ex)/rx:(limits[0]-ex)/rx,rz>0?(limits[3]-ez)/rz:(limits[2]-ez)/rz);
         const dy=2*up*(t-dist),deep=dist+sp*dy;
         const wave=waves[((x*2100+z*1360)|0)+phase&2047]+.68*waves[((z*3988-x*2309)|0)-phase&2047];
         const gleam=waves[((x*3800+z*2200)|0)+phase&2047]*waves[((z*4861-x*2818)|0)-phase&2047];
@@ -156,6 +159,7 @@ export function canvasLight(world:World){
         const b=film*(113*poolLight+.24*(bed>>16&255))+fresnel*(c>>16&255)+shine;
         pixels[i]=pack(r,g,b);
       }
+    }
     }
   }
   return {ready:source.ready,faces,terms:source.terms,shade};

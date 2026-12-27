@@ -16,6 +16,7 @@ export interface UIView {
   target?:{label:string;actions:Verb[];index?:number;detail?:string};
   held?:string;
   posture?:string;
+  driving?:{kind:'car'|'motor';speedKmh:number;reversing:boolean};
   touch?:boolean;
   locked?:boolean;
   help?:boolean;
@@ -47,7 +48,11 @@ export interface UICallbacks {
   uiSound?:()=>void;
 }
 export interface AmbientEmitter {id:string; sound:string; position:V3; zone?:string; level?:number}
+import type { VehicleState } from '../game/types';
 export interface SoundScene {
+  pools?:readonly {position:V3;pump:boolean}[];
+  vehicles?:readonly VehicleState[];
+  playerVehicle?:string;
   settings:Settings;
   environment:Environment;
   position:V3;

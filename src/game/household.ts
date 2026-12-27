@@ -1,4 +1,4 @@
-import type { Entity, Environment, V3 } from '../contract.ts';
+import { poolsOf, type Entity, type Environment, type V3 } from '../contract.ts';
 import type { Action, ActionResult, EventSink, LiveState } from './types.ts';
 import { clamp, dist, motion } from './geometry.ts';
 import { RADIUS, type SceneIndex } from './scene.ts';
@@ -305,15 +305,24 @@ export class Household {
       case 'alarm':s.channel=((s.channel??5)+1)%24;s.activity='Alarm '+String(s.channel).padStart(2,'0')+':00';this.set(e,1);return done(s.activity,'switch');
       case 'lift':this.set(e,s.value?0:1);return done(s.value?'Dudukan diangkat.':'Dudukan diturunkan.');
       case 'enter':case 'exit':{
-        const pool=this.scene.world.pool;if(!pool)return blocked('Kolam tidak tersedia.');
         const p=this.walker.player.position,inside=verb==='enter';
+        const active=this.scene.poolAt(p[0],p[2]);
+        const selected=poolsOf(this.scene.world).find(pool=>(pool.zone??'EXT_POOL')===e.zone);
+        const pool=inside?selected:active;
+        if(!pool||(!inside&&selected!==pool))return blocked('Kolam tidak tersedia di posisi ini.');
+        const steps=e.family===(pool.zone??'EXT_POOL')+'-01';
         // Prefer the closest accessible coping, not a teleport across the pool.
         const edges:V3[]=[[pool.min[0]-.54,0,p[2]],[p[0],0,pool.min[2]-.54],[p[0],0,pool.max[2]+.54],pool.exit];
-        const exit=e.family==='EXT_POOL-01'?pool.exit:edges.sort((a,b)=>dist(p,a)-dist(p,b)).find(v=>this.walker.safe(v))??pool.exit;
+        const exit=steps?pool.exit:edges.sort((a,b)=>dist(p,a)-dist(p,b)).find(v=>this.walker.safe(v))??pool.exit;
         const point:V3=inside?[clamp(p[0],pool.min[0]+.48,pool.max[0]-.48),pool.min[1],clamp(p[2],pool.min[2]+.48,pool.max[2]-.48)]:exit;
-        if(inside&&e.family==='EXT_POOL-01'){
-          point[0]=clamp(pool.max[0]-1.96,pool.min[0]+.35,pool.max[0]-.35);
-          point[2]=pool.exit[2];
+        if(inside&&steps){
+          if((pool.id??'pool')==='pool'){
+            point[0]=clamp(pool.max[0]-1.96,pool.min[0]+.35,pool.max[0]-.35);
+            point[2]=pool.exit[2];
+          }else{
+            point[0]=clamp(e.position[0],pool.min[0]+.48,pool.max[0]-.48);
+            point[2]=clamp(e.position[2],pool.min[2]+.48,pool.max[2]-.48);
+          }
         }
         if(!this.walker.warp(point,this.walker.player.yaw,this.walker.player.pitch))return blocked('Tepi terhalang. Coba dari sisi lain.');
         return done(inside?'Berenang · tahan C untuk menyelam':'Naik ke tepi kolam.','splash');

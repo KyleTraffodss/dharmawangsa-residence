@@ -61,7 +61,7 @@ export function createCanvasFallback(host:HTMLElement,world:World,resolve:Resolv
   const canvas=document.createElement('canvas');canvas.dataset.renderer='canvas-3d';host.append(canvas);
   const ctx=canvas.getContext('2d',{alpha:false})!,raster=new DepthRaster(),light=canvasLight(world);
   const owners=pieceOwners(world),colors=new Map<string,V3>();
-  const pieces=world.pieces.filter(p=>p.size.every(x=>x>0)&&p.material!=='poolFallbackWater').map(p=>{
+  const entry=(p:Piece)=>{
     const m=mesh(p),material=world.palette[p.material],owner=owners.get(p.id);
     const rgb=colorRGB(material?.color??'#a99d88');
     const rotation=p.rotation??zero;
@@ -71,7 +71,29 @@ export function createCanvasFallback(host:HTMLElement,world:World,resolve:Resolv
     const surface=light.terms[p.material]??{map:-1,u:1,v:1,turn:false,metal:0};
     return {p,m,rgb,normals,circuit,alpha:material?.opacity??1,vertices,size:Math.hypot(...p.size)*.5,
       owner,movable:!!owner&&motion(owner),position:p.position,rotation,surface,lit:!!material?.emissive};
-  });
+  };
+  const pieces=world.pieces.filter(p=>p.size.every(x=>x>0)&&p.material!=='poolFallbackWater').map(entry);
+  // Compatibility mode displays coarse, correctly positioned solids for movable vehicles.
+  function vehiclePieces(f:ViewFrame){
+    const result:ReturnType<typeof entry>[]=[];
+    for(const v of f.vehicles??[]){
+      const c=Math.cos(v.yaw),s=Math.sin(v.yaw),car=v.kind==='car';
+      const add=(name:string,local:V3,size:V3,material:string,shape:Piece['shape']='box',roll=0)=>{
+        const p:Piece={id:v.id+'.'+name,zone:'',position:[v.position[0]+c*local[0]+s*local[2],v.position[1]+local[1]+v.suspension*.04,v.position[2]-s*local[0]+c*local[2]],size,material,shape,rotation:[0,v.yaw,roll]};
+        result.push(entry(p));
+      };
+      if(car){
+        add('body',[0,.57,0],[1.76,.55,4.15],'dark');add('cabin',[0,1.07,.05],[1.52,.55,2.15],'bronze');
+        for(const x of [-.88,.88])for(const z of [-1.2,1.2])add('wheel-'+x+'-'+z,[x,.32,z],[.64,.23,.64],'dark','cylinder',Math.PI/2);
+      }else{
+        add('body',[0,.64,.05],[.56,.51,1.5],'bronze');add('seat',[0,.89,.19],[.4,.14,.73],'dark');
+        for(const z of [-.68,.68])add('wheel-'+z,[0,.3,z],[.6,.14,.6],'dark','cylinder',Math.PI/2);
+        add('fork',[0,.67,-.65],[.15,.7,.15],'dark');
+      }
+      if(v.occupied){add('driver',[car?-.4:0,car?1.12:1.08,.05],[.3,.5,.26],'linen');add('driver-head',[car?-.4:0,car?1.4:1.49,.05],[.23,.24,.23],'dark','sphere');}
+    }
+    return result;
+  }
   const cv:V3[]=[],flags:number[]=[],raw:V3[]=[];
   let prev=0,cost=10,last:ViewFrame|undefined;
   let px=NaN,py=0,pz=0,yaw=0,pitch=0,steady=3;
@@ -104,7 +126,7 @@ export function createCanvasFallback(host:HTMLElement,world:World,resolve:Resolv
     const xRadius=Math.hypot(1,horizontal),yRadius=Math.hypot(1,vertical);
     raster.begin(w,h,fl,.5+sp*.54,day<.45,rain||cloud);
     light.faces.begin();
-    for(const o of pieces){
+    for(const o of [...pieces,...vehiclePieces(f)]){
       if(o.alpha<.09)continue;
       const p=o.p,pose=o.movable?resolve(p,f.objects):o;
       const [x,y,z]=pose.position;

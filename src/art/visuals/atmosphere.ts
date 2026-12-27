@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { buildDaylight, fieldGrid } from './daylight.ts';
-import type { Environment, ObjectState, Quality, V3, World } from '../../contract.ts';
+import type { Environment, GraphicsOverrides, ObjectState, Quality, V3, World } from '../../contract.ts';
+import { poolsOf } from '../../contract.ts';
 
 export function seed(value:number){return ()=>{value=(Math.imul(value,1664525)+1013904223)>>>0;return value/4294967296;};}
 
@@ -104,10 +105,12 @@ function rainfall(){
 const tmpPoint=new T.Vector3();
 export function emitters(world:World){
   const pieces=new Map(world.pieces.map(p=>[p.id,p]));
-  return world.entities.filter(e=>e.kind==='light'||e.kind==='dimmer'||e.effect==='headlight'||e.effect==='fireplace').map(e=>{
-    const exterior=e.zone.startsWith('EXT_'),pool=e.id==='pool.lamp';
-    const bulbs=(e.pieces??[]).map(id=>pieces.get(id)).filter(p=>p&&world.palette[p.material]?.emissive&&
-      (!p.material.startsWith('int.pilot')||e.effect==='fireplace')&&(!pool||p.position[1]<0)&&
+  const poolLamps=new Map(poolsOf(world).map(p=>[p.lampId??'pool.lamp',p.surface]));
+  const automatic=(id:string)=>id.startsWith('facility.park.lamp.inspect.')||id.startsWith('estate.streetlamp.inspect.');
+  return world.entities.filter(e=>e.kind==='light'||e.kind==='dimmer'||e.effect==='headlight'||e.effect==='fireplace'||automatic(e.id)).map(e=>{
+    const exterior=e.zone.startsWith('EXT_'),pool=poolLamps.has(e.id),street=automatic(e.id);
+    const bulbs=(e.pieces??[]).map(id=>pieces.get(id)).filter(p=>p&&(street?p.id.endsWith('.diffuser'):world.palette[p.material]?.emissive)&&
+      (!p.material.startsWith('int.pilot')||e.effect==='fireplace')&&(!pool||p.position[1]<(poolLamps.get(e.id)??0))&&
       (!['garage.light','carport.light'].includes(e.id)||p.position[1]>2));
     // A point per circuit. Average its active diffusers, never a wall switch.
     const p=new T.Vector3();
@@ -116,17 +119,25 @@ export function emitters(world:World){
     const lamp=pool?0x82effa:e.effect==='headlight'?0xe6f2ff:e.effect==='fireplace'?0xff772b:0xffd6a1;
     const double=e.zone==='GF_LIVING'||e.zone==='GF_FOYER';
     const overhead=(p.y%3.85>2.2||p.y>3.6&&double)&&!pool;
-    const intensity=pool?9:e.effect==='headlight'?15:e.effect==='fireplace'?3.6:
+    const intensity=street?32:pool?9:e.effect==='headlight'?15:e.effect==='fireplace'?3.6:
       overhead?(double?34:13.4):bulbs.length>2?8.2:exterior?2.9:3.35;
     if(overhead)p.y-=double?.43:.22;
     if(pool)p.z+=.1;
-    return {id:e.id,p,initial:e.initial??0,lamp,intensity,distance:0,rank:0,strength:0,exterior,double,upper:e.zone.startsWith('L2_')};
+    return {id:e.id,p,initial:e.initial??0,lamp,intensity,distance:0,rank:0,strength:0,exterior,double,street,upper:e.zone.startsWith('L2_')};
   });
 }
 function interpolate(target:T.Color,first:number,second:number,k:number,temp:T.Color){
   target.setHex(first).lerp(temp.setHex(second),k);
   return target;
 }
+/** The original residence keeps its authored shadow frame; estate receivers
+ * use a snapped local frame. One existing light/map, not a second render pass.
+ * The 8m grid limits recentering while the player walks or drives. */
+export function estateShadowAnchor(x:number,z:number):readonly [number,number]{
+  if(Math.abs(x)<=17&&Math.abs(z-3)<=17)return [0,3];
+  return [Math.round(x/8)*8,Math.round(z/8)*8];
+}
+
 export function atmosphere(scene:T.Scene,renderer:T.WebGLRenderer|null,world:World){
   const fog=new T.FogExp2(0xe8e2d2,.01),key=new T.DirectionalLight(0xffedd1,2.2);
   const bounce=new T.HemisphereLight(0xe0ecf5,0xc8ab8e,1.8);
@@ -149,17 +160,20 @@ export function atmosphere(scene:T.Scene,renderer:T.WebGLRenderer|null,world:Wor
   const field=buildDaylight(world),grid=fieldGrid;
   const assigned=['','',''];
   return {
-    update(env:Environment,dt:number,time:number,cam:T.PerspectiveCamera,quality:Quality,states?:Record<string,ObjectState>){
+    update(env:Environment,dt:number,time:number,cam:T.PerspectiveCamera,quality:Quality,states?:Record<string,ObjectState>,graphics?:GraphicsOverrides){
       const {hour,weather}=env;
       const blend=started?1-Math.exp(-dt*2.2):1;
-      if(quality!==previous){
-        const n=quality==='ultra'?3072:quality==='high'||quality==='auto'?2048:1024;
+      const shadowMode=graphics?.enabled?graphics.shadows:undefined;
+      const visualKey=quality+'/'+(shadowMode??'preset');
+      if(visualKey!==previous){
+        const n=shadowMode==='low'?1024:shadowMode==='high'?2048:quality==='ultra'?3072:quality==='high'||quality==='auto'?2048:1024;
+        key.castShadow=shadowMode===undefined?quality!=='low':shadowMode!=='off';
         if(key.shadow.mapSize.x!==n){
           key.shadow.map?.dispose();key.shadow.map=null;key.shadow.mapSize.set(n,n);
         }
         scene.environment=canProbe&&quality!=='low'?probe:null;
         rain.geometry.setDrawRange(0,quality==='low'?3800:9400);
-        previous=quality;key.shadow.needsUpdate=true;
+        previous=visualKey;key.shadow.needsUpdate=key.castShadow;
       }
       cloud=T.MathUtils.lerp(cloud,weather==='clear'?0:weather==='overcast'?.71:1,blend);
       downpour=T.MathUtils.lerp(downpour,weather==='rain'?1:0,blend);
@@ -172,13 +186,23 @@ export function atmosphere(scene:T.Scene,renderer:T.WebGLRenderer|null,world:Wor
       const power=T.MathUtils.smoothstep(elevation,-.065,.24);
       sun.set(-Math.cos(phase),Math.max(.085,elevation),.42+.24*elevation).normalize();
       if(day<.05)sun.set(.44,.65,-.74).normalize();
+      const [shadowX,shadowZ]=estateShadowAnchor(cam.position.x,cam.position.z);
+      if(key.target.position.x!==shadowX||key.target.position.z!==shadowZ){
+        key.target.position.set(shadowX,0,shadowZ);
+        // Recenter on the camera neighbourhood before rendering this frame,
+        // otherwise the old shadow projection leaves the road ungrounded.
+        key.shadow.needsUpdate=key.castShadow;
+        shadowClock=time;
+      }
       key.position.copy(sun).multiplyScalar(38).add(key.target.position);
-      interpolate(key.color,0xffb16a,0xfff1d9,T.MathUtils.smoothstep(elevation,.09,.9),tmp);
+      interpolate(key.color,0xffb16a,0xfff2e1,T.MathUtils.smoothstep(elevation,.09,.9),tmp);
       if(day<.05)key.color.setHex(0x9bbbea);
       key.intensity=(.055+power*2.68)*(1-cloud*.88)*(quality==='low'?.46:1);
       interpolate(bounce.color,0x9baed3,0xe0ebf5,day,tmp).lerp(tmp.setHex(0xffccac),dusk*.45);
-      interpolate(bounce.groundColor,0x8e745d,0xd3b09a,day,tmp);
-      bounce.intensity=.39+day*(1.49-cloud*.11)+(quality==='low'?.28:0);
+      // Moderately neutral pavement/soil bounce rather than a universal amber
+      // wash. Existing PBR/AO handles surface contacts; no claimed ray-traced GI.
+      interpolate(bounce.groundColor,0x81756b,0xcbb9a6,day,tmp);
+      bounce.intensity=.39+day*(1.39-cloud*.05)+(quality==='low'?.38:0);
       scene.environmentIntensity=.12+.43*day;
       const u=dome.material.uniforms;
       interpolate(u.top.value,0x0e192b,0x67a5d6,day,tmp).lerp(tmp.setHex(0x8094a3),cloud*day);
@@ -197,13 +221,13 @@ export function atmosphere(scene:T.Scene,renderer:T.WebGLRenderer|null,world:Wor
         exposure=T.MathUtils.lerp(exposure,ev,blend);
         renderer.toneMappingExposure=exposure;
       }
-      if(time-shadowClock>(quality==='ultra'?.05:.16)){
+      if(key.castShadow&&time-shadowClock>(shadowMode==='low'?.24:quality==='ultra'?.05:.16)){
         key.shadow.needsUpdate=true;shadowClock=time;
       }
       // Fixed, small light pool prevents shader churn when switching rooms.
       const indoors=Math.abs(cam.position.x)<12&&Math.abs(cam.position.z)<8;
       for(const f of fixtures){
-        f.strength=Math.max(0,Math.min(1,states?.[f.id]?.current??f.initial));
+        f.strength=f.street?1-T.MathUtils.smoothstep(elevation,-.16,.04):Math.max(0,Math.min(1,states?.[f.id]?.current??f.initial));
         f.distance=f.p.distanceToSquared(cam.position);
         const throughFloor=indoors&&!f.double&&!f.exterior&&((cam.position.y>=3.85)!==f.upper);
         f.rank=f.distance*(assigned.includes(f.id)?.8:1)+(throughFloor?110:indoors===f.exterior?24:0)+(f.strength<.01?1e5:0);
@@ -211,7 +235,7 @@ export function atmosphere(scene:T.Scene,renderer:T.WebGLRenderer|null,world:Wor
       fixtures.sort((a,b)=>a.rank-b.rank);
       for(let i=0;i<lights.length;i++){
         const f=fixtures[i],l=lights[i];
-        if(!f||f.rank>=110||(quality==='low'&&i>0)){assigned[i]='';l.intensity=0;continue;}
+        if(!f||f.rank>=(f.street?196:110)||(quality==='low'&&i>0)){assigned[i]='';l.intensity=0;continue;}
         // Preserve relative light ranking without a one-frame flash on a tie.
         const index=assigned.indexOf(f.id);
         if(index>i){const a=assigned[i];assigned[i]=f.id;assigned[index]=a;
@@ -219,9 +243,9 @@ export function atmosphere(scene:T.Scene,renderer:T.WebGLRenderer|null,world:Wor
         const handle=lights[i];
         if(assigned[i]!==f.id){assigned[i]=f.id;handle.intensity=0;}
         handle.position.copy(f.p);
-        const watts=f.intensity*f.strength*(1-T.MathUtils.smoothstep(f.distance,51,110));
+        const watts=f.intensity*f.strength*(1-T.MathUtils.smoothstep(f.distance,f.street?100:51,f.street?196:110));
         handle.intensity=T.MathUtils.lerp(handle.intensity,watts,blend===1?1:1-Math.exp(-dt*16));
-        handle.color.setHex(f.lamp);handle.distance=f.intensity>10?8.5:5.4;
+        handle.color.setHex(f.lamp);handle.distance=f.street?14:f.intensity>10?8.5:5.4;
       }
       return {day,wet,downpour,sun};
     },

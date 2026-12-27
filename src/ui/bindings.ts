@@ -39,7 +39,7 @@ export function makeBindings(){
         : 'Mode kreatif: '+keyName('KeyE')+' untuk memilih atau meletakkan perabot, '+directions+' untuk menggeser, '+keyName('KeyV')+' untuk memutar, dan '+keyName('KeyG')+' untuk batal. Ctrl+Z untuk mengurungkan, Ctrl+Shift+Z untuk mengulangi.';
     };
     if(creative){refreshHint();host.append(editHint);}
-    host.append(el('p','d-note',touch?'Ketuk jeda untuk membuka denah. Daftar di bawah berlaku jika memakai papan ketik.':'Esc membuka jeda. Tab membuka denah. Pilih tombol di bawah untuk menggantinya.'));
+    host.append(el('p','d-note',touch?'Ketuk jeda untuk membuka denah. Daftar di bawah berlaku jika memakai papan ketik.':'Esc membuka jeda. Tab membuka denah. H membunyikan klakson saat mengemudi (jika tidak dipetakan ke aksi lain). Pilih tombol di bawah untuk menggantinya.'));
     const live=el('div','d-feedback');live.setAttribute('role','status');
     const list=el('div','d-bindings');
     const persist=(label:string)=>{

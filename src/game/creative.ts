@@ -1,4 +1,4 @@
-import type { Entity, V3 } from '../contract.ts';
+import { poolsOf, type Entity, type V3 } from '../contract.ts';
 import { Box, clamp, dist, editableFurniture, finishes, sub, transformPoint, zero } from './geometry.ts';
 import { HEIGHT, RADIUS, SceneIndex } from './scene.ts';
 import { initialState } from './household.ts';
@@ -70,8 +70,9 @@ function doorSweeps(scene:SceneIndex){
 }
 function edgeClear(scene:SceneIndex,b:Box,floor:number,near:Set<Box>){
   const [x,,z]=b.center;
-  const p=scene.world.pool;
-  if(p&&b.max[0]>p.min[0]&&b.min[0]<p.max[0]&&b.max[2]>p.min[2]&&b.min[2]<p.max[2])return false;
+  for(const p of poolsOf(scene.world)){
+    if(b.max[0]>p.min[0]&&b.min[0]<p.max[0]&&b.max[2]>p.min[2]&&b.min[2]<p.max[2])return false;
+  }
   for(const a of scene.world.stairs){
     if(b.max[0]>a.min[0]-.08&&b.min[0]<a.max[0]+.08&&b.max[2]>a.min[2]-.08&&b.min[2]<a.max[2]+.08)return false;
   }

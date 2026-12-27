@@ -1,4 +1,4 @@
-import { defaults, type Environment, type Settings, type V3 } from '../contract.ts';
+import { defaults, sanitizeGraphics, type Environment, type Settings, type V3 } from '../contract.ts';
 import type { BodyPose, LiveState, SaveData } from './types.ts';
 import { clamp } from './geometry.ts';
 
@@ -18,6 +18,8 @@ function pose(v:unknown):BodyPose|null{
 }
 export function sanitizeSettings(value:unknown):Settings{
   const settings={...defaults};
+  // Optional audio preferences must not be injected into legacy v1 data.
+  delete settings.muted;delete settings.music;
   if(!record(value))return settings;
   for(const [k,base] of Object.entries(defaults)){
     const v=value[k];
@@ -28,6 +30,8 @@ export function sanitizeSettings(value:unknown):Settings{
     }
   }
   if(typeof value.quality==='string'&&['auto','low','medium','high','ultra'].includes(value.quality))settings.quality=value.quality as Settings['quality'];
+  const graphics=sanitizeGraphics(value.graphics);
+  if(graphics!==undefined)settings.graphics=graphics;
   return settings;
 }
 function environment(v:unknown):Environment|null{

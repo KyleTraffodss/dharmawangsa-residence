@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import type { ObjectState, Pool, Quality } from '../../contract.ts';
+import type { GraphicsOverrides, ObjectState, Pool, Quality } from '../../contract.ts';
 
 const shader={
   name:'Kolam • pancaran air',
@@ -82,31 +82,35 @@ export function makePool(scene:T.Scene,renderer:T.WebGLRenderer|null,p:Pool){
   surface.renderOrder=1;
   scene.add(surface);
   let next=0,valid=false,quality:Quality='auto';
+  let activeCamera:T.PerspectiveCamera|null=null,reflectionSelected=false,reflectionEnabled=false;
+  const lampId=p.lampId??'pool.lamp',pumpId=p.pumpId??'pool.pump';
   const supportsFloat=!!renderer?.extensions.has('EXT_color_buffer_float');
   const reflect=surface.onBeforeRender.bind(surface);
   surface.onBeforeRender=(...args)=>{
     const camera=args[2];
-    const possible=supportsFloat&&(quality==='ultra'||quality==='high')
+    const possible=reflectionSelected&&camera===activeCamera&&supportsFloat&&reflectionEnabled
       &&camera.position.y>p.surface+.07&&camera.position.distanceToSquared(surface.position)<320;
     if(possible&&performance.now()>=next){
-      next=performance.now()+(quality==='ultra'?67:120);
+      next=performance.now()+(quality==='ultra'?67:quality==='low'?180:120);
       reflect(...args);valid=true;
     }
     uniforms.hasReflection.value=possible&&valid?1:0;
   };
   let lastX=0,lastZ=0;
   return {
-    update(time:number,day:number,rain:number,sun:T.Vector3,camera:T.PerspectiveCamera,q:Quality,states?:Record<string,ObjectState>){
+    update(time:number,day:number,rain:number,sun:T.Vector3,camera:T.PerspectiveCamera,q:Quality,states?:Record<string,ObjectState>,selected=true,graphics?:GraphicsOverrides){
       const {x,y,z}=camera.position;
-      const wet=x>x0&&x<x1&&z>z0&&z<z1&&y<1.4;
+      const wet=x>x0&&x<x1&&z>z0&&z<z1&&y<p.surface+1.5;
       const speed=Math.min(1,Math.hypot(x-lastX,z-lastZ)*68);
       const wake=uniforms.disturbance.value as T.Vector3;
       wake.set(x,T.MathUtils.lerp(wake.y,wet?.23+.77*speed:0,.14),z);
       lastX=x;lastZ=z;
-      quality=q;
+      const enabled=(graphics?.enabled&&graphics.reflections!==undefined)?graphics.reflections:q==='ultra'||q==='high';
+      if(enabled!==reflectionEnabled){valid=false;next=0;}
+      reflectionEnabled=enabled;quality=q;activeCamera=camera;reflectionSelected=selected;
       uniforms.elapsed.value=time;uniforms.day.value=day;uniforms.rain.value=rain;
-      uniforms.lamp.value=states?.['pool.lamp']?.current??0;
-      uniforms.pump.value=states?.['pool.pump']?.current??0;
+      uniforms.lamp.value=states?.[lampId]?.current??0;
+      uniforms.pump.value=states?.[pumpId]?.current??0;
       uniforms.sunVec.value.copy(sun);
       return wet&&y<p.surface-.035;
     },

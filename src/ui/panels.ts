@@ -1,4 +1,4 @@
-import {defaults, type Quality, type Weather} from '../contract';
+import {defaults, type GraphicsOverrides, type Quality, type Weather} from '../contract';
 import {button,el,glyph,clock,skies} from './components';
 import type {UICallbacks,UIView} from './types';
 
@@ -24,8 +24,42 @@ function options<T extends string>(label:string,value:T,choices:Record<T,string>
   select.value=value;select.onchange=()=>accept(select.value as T);
   wrapper.append(select);return wrapper;
 }
+function graphicsPanel(draft:GraphicsOverrides|undefined,accept:(g:GraphicsOverrides)=>void){
+  let g:GraphicsOverrides=draft?{...draft}:{enabled:false};
+  const group=el('div','d-group d-graphics');
+  const details=el('div','d-graphics-details');
+  const update=(next:Partial<GraphicsOverrides>)=>{g={...g,...next};accept({...g});};
+  const show=(enabled:boolean)=>{update({enabled});details.hidden=!enabled;};
+  const select=(label:string,value:string|number|undefined,choices:Record<string,string>,change:(v:string)=>void)=>
+    options<string>(label,value===undefined?'preset':String(value),{preset:'Ikuti preset',...choices},change);
+  const numerics=(start:number,end:number,step:number,format:(n:number)=>string,current?:number)=>{
+    const choices:Record<string,string>={};
+    for(let n=start;n<=end;n+=step)choices[String(n)]=format(n);
+    if(current!==undefined&&!Object.hasOwn(choices,String(current)))choices[String(current)]=format(current);
+    return choices;
+  };
+  const bool=(label:string,value:boolean|undefined,change:(v:boolean|undefined)=>void,on='Aktif',off='Nonaktif')=>
+    select(label,value===undefined?undefined:String(value),{true:on,false:off},x=>change(x==='preset'?undefined:x==='true'));
+  const scaleChoices=numerics(50,150,5,n=>n+'%',g.renderScale===undefined?undefined:g.renderScale*100);
+  group.append(el('h3','','Grafis lanjutan'),el('p','d-note','Preset di atas tetap menjadi dasar. Ubah hanya pengaturan yang kamu inginkan.'),toggle('Gunakan pengaturan custom',g.enabled,show));
+  details.hidden=!g.enabled;
+  details.append(
+    select('Resolusi render',g.renderScale===undefined?undefined:g.renderScale*100,scaleChoices,x=>update({renderScale:x==='preset'?undefined:Number(x)/100})),
+    bool('Resolusi adaptif',g.adaptiveResolution,x=>update({adaptiveResolution:x})),
+    select('Batas FPS',g.fpsLimit,{'0':'Tanpa batas',30:'30 FPS',45:'45 FPS',60:'60 FPS',90:'90 FPS',120:'120 FPS'},x=>update({fpsLimit:x==='preset'?undefined:Number(x) as GraphicsOverrides['fpsLimit']})),
+    el('p','d-note','VSync diatur oleh browser dan layar. Batas FPS mengatur ritme render, bukan mematikan VSync.'),
+    select('Jarak pandang',g.viewDistance,numerics(60,220,20,n=>n+' m',g.viewDistance),x=>update({viewDistance:x==='preset'?undefined:Number(x)})),
+    select('Jarak detail (LOD)',g.lodDistance,{near:'Dekat',balanced:'Seimbang',far:'Jauh',off:'Detail penuh'},x=>update({lodDistance:x==='preset'?undefined:x as GraphicsOverrides['lodDistance']})),
+    select('Bayangan',g.shadows,{off:'Nonaktif',low:'Rendah',high:'Tinggi'},x=>update({shadows:x==='preset'?undefined:x as GraphicsOverrides['shadows']})),
+    bool('Refleksi',g.reflections,x=>update({reflections:x})),
+    select('Detail tekstur',g.textureQuality,{low:'Ringan',full:'Penuh'},x=>update({textureQuality:x==='preset'?undefined:x as GraphicsOverrides['textureQuality']})),
+    bool('Anti-aliasing',g.antialias,x=>update({antialias:x})),
+    el('p','d-note','Resolusi 100% mengikuti ukuran tampilan; pengaturan anti-aliasing berlaku setelah halaman dimuat ulang.'));
+  group.append(details);
+  return group;
+}
 export function settingsPanel(body:HTMLElement,footer:HTMLElement,v:UIView,cb:UICallbacks,back:()=>void){
-  let s={...v.settings};
+  let s:typeof v.settings={...v.settings};if(s.graphics)s.graphics={...s.graphics};
   function render(){
     const camera=el('div','d-group');camera.append(el('h3','','Pandangan'));
     if(!v.fallback){
@@ -44,8 +78,10 @@ export function settingsPanel(body:HTMLElement,footer:HTMLElement,v:UIView,cb:UI
     const audio=el('div','d-group');audio.append(el('h3','','Suara'),
       slider('Utama',s.master,0,1,.01,pct,n=>s.master=n),
       slider('Suasana',s.ambience,0,1,.01,pct,n=>s.ambience=n),
-      slider('Efek',s.sfx,0,1,.01,pct,n=>s.sfx=n));
-    body.replaceChildren(camera,ui,audio);
+      slider('Efek',s.sfx,0,1,.01,pct,n=>s.sfx=n),
+      toggle('Bisukan semua',!!s.muted,x=>s.muted=x),
+      toggle('Musik latar',!!s.music,x=>s.music=x));
+    body.replaceChildren(camera,...(v.fallback?[]:[graphicsPanel(s.graphics,g=>s.graphics=g)]),ui,audio);
   }
   render();
   footer.append(button('Pulihkan bawaan',()=>{s={...defaults};render();},'d-line'),
@@ -97,7 +133,7 @@ export function floorMap(body:HTMLElement,v:UIView){
         ? [[-4,-2.5,8,0],[4,8,12,10]]:[[a[0],a[2],b[0],b[2]]];
       for(const [x0,z0,x1,z1] of areas){
         add('rect',{x:x0,y:z0,width:x1-x0,height:z1-z0,stroke:'#22231e','stroke-width':.13,
-          fill:here?'#edd3a6':z.id==='EXT_GARDEN'?'#94a086':z.id==='EXT_POOL'?'#9cc5c3':z.id==='EXT_STREET'?'#b7b59f':'#e6e3d6'});
+          fill:here?'#edd3a6':z.id==='EXT_GARDEN'?'#94a086':(z.id==='EXT_POOL'||z.id==='EXT_FACILITY_POOL')?'#9cc5c3':z.id==='EXT_STREET'?'#b7b59f':'#e6e3d6'});
         let x=(x0+x1)/2,y=z.id==='EXT_GARDEN'?z0+1.75:(z0+z1)/2;
         if(here&&v.position&&Math.hypot(v.position[0]-x,v.position[2]-y)<1.5*r)x=x0+(x1-x0)*.23;
         add('text',{x,y,dy:'.34em','font-size':1.5*r,'font-weight':'650','text-anchor':'middle',fill:'#191c17'}).textContent=String(i+1);

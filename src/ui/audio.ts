@@ -1,4 +1,8 @@
 import {defaults,type Settings,type V3} from '../contract.ts';
+import {createVehicleAudio} from './audio-vehicle';
+import {createAmbienceAudio} from './audio-ambience';
+import {createFxAudio} from './audio-fx';
+import {createMusicAudio} from './audio-music';
 import type {SoundScene} from './types';
 export type {SoundScene,AmbientEmitter} from './types';
 
@@ -67,6 +71,7 @@ function spatial(c:AudioContext,to:AudioNode,p:V3){
 }
 export function createAudio(){
   let c:AudioContext|undefined,g:Graph|undefined;
+  let vehicle:ReturnType<typeof createVehicleAudio>|undefined, ambient:ReturnType<typeof createAmbienceAudio>|undefined, fx:ReturnType<typeof createFxAudio>|undefined, music:ReturnType<typeof createMusicAudio>|undefined;
   let live=false,dead=false,loading=false,silenceTimer=0;
   let settings=defaults,scene:SoundScene|undefined;
   const bank:Record<string,Atlas>={};
@@ -85,7 +90,7 @@ export function createAudio(){
   function apply(s:Settings){
     settings=s;
     if(!c||!g)return;
-    glide(g.master.gain,clamp(s.master),c,.013);
+    glide(g.master.gain,s.muted?0:clamp(s.master),c,.013);
     glide(g.fx.gain,clamp(s.sfx),c);
     glide(g.ui.gain,clamp(s.sfx)*.28,c);
     glide(g.ambience.gain,clamp(s.ambience),c);
@@ -93,7 +98,10 @@ export function createAudio(){
   async function unlock(prefs?:Settings){
     if(dead||typeof AudioContext==='undefined')return;
     clearTimeout(silenceTimer);
-    if(!c){c=new AudioContext({latencyHint:'interactive'});g=graph(c);}
+    if(!c){c=new AudioContext({latencyHint:'interactive'});g=graph(c);
+      vehicle=createVehicleAudio(c,g.fx); ambient=createAmbienceAudio(c,g.gain(g.ambience,.25));
+      fx=createFxAudio(c,g.fx); music=createMusicAudio(c,g.active);
+    }
     const ctx=c;
     if(scene&&prefs)scene={...scene,settings:prefs};
     live=true;apply(prefs??settings);
@@ -145,13 +153,14 @@ export function createAudio(){
     return voice;
   }
   function cue(id:string,position?:V3,level=1){
-    if(!live||!c||!g||!settings.master||!settings.sfx||!bank.foley)return;
+    if(!live||!c||!g||settings.muted||!settings.master||!settings.sfx)return;
     const base=sliceName(id);const t=c.currentTime;
     const foot=base.startsWith('step_');
     if(t-(lastPlayed.get(base)??-1)<(foot?.132:.038))return;
     lastPlayed.set(base,t);
+    if(!bank.foley||['horn','brake','impact'].includes(id)){fx?.cue(id,position,level);return;}
     let key=foot?base+'_'+((stepNo++)%3):base;
-    if(!Object.hasOwn(bank.foley.marks,key))key='switch';
+    if(!Object.hasOwn(bank.foley.marks,key)){fx?.cue(id,position,level);return;}
     if(shorts.size>=12){
       const old=shorts.values().next().value as Voice;shorts.delete(old);stop(old);
     }
@@ -169,6 +178,7 @@ export function createAudio(){
     const under=!!s.underwater;
     for(const [param,value] of [[l.positionX,p[0]],[l.positionY,p[1]],[l.positionZ,p[2]],[l.forwardX,-Math.sin(s.yaw)],[l.forwardZ,-Math.cos(s.yaw)]] as const)
       glide(param,value,ctx,.026);
+    vehicle?.update(s);ambient?.update(s);music?.update(s);
     glide(m.sub.frequency,under?495:17800,ctx,.09);
     glide(m.outdoor.frequency,inside?690+gap*7400:16500,ctx,.125);
     glide(m.room.gain,under?.08:inside?s.zone.includes('BATH')?.22:s.zone.includes('FOYER')?.18:.115:.018,ctx,.19);
@@ -196,7 +206,7 @@ export function createAudio(){
       keep('rain','garden','rain',m.outdoor,outside*.56);
       keep('roof','garden','roof',m.ambience,inside?.34:.11);
     }
-    if(s.zone==='EXT_POOL'||under)keep('pool','garden','pool',m.ambience,under?.56:.33);
+    if((s.zone==='EXT_POOL'||s.zone==='EXT_FACILITY_POOL')||under)keep('pool','garden','pool',m.ambience,under?.56:.33);
     if(inside)keep('room','home','room',m.ambience,.17);
     const nearest=(s.emitters??[]).filter(e=>Object.hasOwn(loops,e.sound)&&dist(p,e.position)<18&&(e.level??1)>0)
       .sort((a,b)=>dist(p,a.position)-dist(p,b.position)).slice(0,5);
@@ -212,6 +222,7 @@ export function createAudio(){
   }
   function dispose(){
     dead=true;live=false;clearTimeout(silenceTimer);
+    vehicle?.dispose();ambient?.dispose();fx?.dispose();music?.dispose();
     for(const v of [...continuous.values(),...shorts]){v.source.onended=null;v.source.disconnect();v.source.stop();}
     continuous.clear();shorts.clear();for(const name in bank)delete bank[name];
     if(c&&c.state!=='closed')void c.close().catch(()=>{});c=undefined;g=undefined;

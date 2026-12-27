@@ -3,11 +3,19 @@
  * temporary SQLite file configured by the parent test, never user storage.
  */
 import assert from 'node:assert/strict';
+import {basename,dirname,isAbsolute,relative} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {SaveStore} from '../src/game/save.ts';
 import {session,raw,office,mainKey,backupKey,close,checkPrior,commit} from './v2-creative-audit-tools.mjs';
 
 const phase=process.argv[2];
-assert.ok(process.execArgv.some(k=>k.startsWith('--localstorage-file=')&&k.includes('/tests/v2-creative-audit-data-')),'Run from the audit test only');
+const storagePrefix='--localstorage-file=';
+const storageArg=process.execArgv.find(k=>k.startsWith(storagePrefix));
+const storagePath=storageArg?.slice(storagePrefix.length);
+const auditBase=fileURLToPath(new URL('.',import.meta.url));
+assert.ok(storagePath&&isAbsolute(storagePath)&&basename(storagePath)==='storage.db'&&
+  /^v2-creative-audit-data-[A-Za-z0-9]{6}$/.test(relative(auditBase,dirname(storagePath))),
+  'Run from the audit test only');
 const normalBackup=JSON.stringify({...JSON.parse(raw),savedAt:1699920000000});
 const store=new SaveStore(),native=globalThis.localStorage;
 const assertLegacyBytes=()=>{

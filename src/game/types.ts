@@ -26,3 +26,11 @@ export type SaveData = {
   returnTo?:BodyPose; carryDistance?:number; posture?:'lying'|'seated';
 };
 export type EventSink = (result:ActionResult)=>void;
+
+/** Movable estate vehicles. Positions are ground-level SI metres; yaw zero faces -Z. */
+export type VehicleKind='car'|'motor';
+export type VehicleState={
+  id:string; kind:VehicleKind; position:V3; yaw:number; speed:number;
+  steering:number; wheelRotation:number; suspension:number; occupied:boolean;
+  driver?:'ai'; traffic?:{route:string;waypoint:number};
+};

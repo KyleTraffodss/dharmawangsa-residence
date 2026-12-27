@@ -114,6 +114,8 @@
 }
 .d-ui .d-clock{top:var(--top);left:var(--left);padding:.55em .86em;line-height:1.4;font-size:.91em;min-height:44px;max-width:calc(100% - var(--left) - var(--right) - 54px)}
 .d-clock .d-icon{color:var(--brass)}
+.d-vehicle-speed{position:absolute;right:var(--right);top:calc(var(--top) + 56px);color:#f3eee2;background:var(--glass);padding:.65em .9em;border-radius:3px;font-size:1.1em;font-variant-numeric:tabular-nums;pointer-events:none}
+.d-vehicle-speed[hidden]{display:none}
 .d-room{padding-left:.8em;border-left:1px solid #f3eee26b;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
 .d-ui .d-pause{top:var(--top);right:var(--right);background:var(--glass);pointer-events:auto;min-width:44px;padding:0}
 .d-pause .d-icon{stroke-width:2.5}

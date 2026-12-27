@@ -52,7 +52,8 @@ export function makeHUD(root:HTMLElement,cb:UICallbacks,key:(k:string)=>string){
   const prompt=el('div','d-prompt');prompt.setAttribute('aria-live','polite');prompt.setAttribute('aria-atomic','true');
   const carry=el('div','d-carry'),help=el('div','d-tutorial'),touch=el('div','d-touch');
   const mode=el('div','d-posture');
-  hud.append(touch,reticle,pause,status,prompt,carry,help,mode);
+  const speed=el('div','d-vehicle-speed');speed.hidden=true;speed.setAttribute('aria-label','Kecepatan kendaraan');
+  hud.append(touch,reticle,pause,status,prompt,carry,help,mode,speed);
   let prev='',carried='',weather='',lastHelp='',lastMode='',isTouch=false,hiddenHelp=false;
   let cancel:(()=>void)|undefined;
   let editing=false;
@@ -187,8 +188,11 @@ export function makeHUD(root:HTMLElement,cb:UICallbacks,key:(k:string)=>string){
       lastMode=posture+mobile+hasTarget;
     }
     mode.hidden=hasTarget||!resting;
+    const vehicle=v.driving;
+    speed.hidden=!vehicle;
+    if(vehicle){const label=vehicle.speedKmh+' km/jam'+(vehicle.reversing?' · Mundur':'');if(speed.textContent!==label)speed.textContent=label;speed.title=mobile?'Tuas mengemudi; tombol lompat adalah rem tangan':movementKeys()+' mengemudi · '+key('Space')+' rem tangan';}
     tutorial(v);
-    if(hasTarget||held||resting||v.message||v.creative)help.hidden=true;
+    if(hasTarget||held||resting||v.message||v.creative||vehicle)help.hidden=true;
   }
   window.addEventListener('blur',reset);window.addEventListener('resize',reset);
   return {update,dispose:()=>{reset();window.removeEventListener('blur',reset);window.removeEventListener('resize',reset);hud.remove();}};

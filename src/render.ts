@@ -1,12 +1,18 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { World, Piece, Entity, V3, ObjectState, Environment, Settings } from './contract.ts';
+import type { World, Piece, Entity, V3, ObjectState, Environment, Settings, GraphicsOverrides } from './contract.ts';
+import { activeGraphics } from './contract.ts';
 import { mapSurface, setupVisuals } from './art/visuals.ts';
+import { staticSectorKey, setSurfaceQuality, estateSurfaceKey } from './art/visuals/surfaces.ts';
+import { LowRenderBudget, parsePerfScale } from './art/visuals/low-budget.ts';
+import { createEstateLOD } from './art/visuals/estate-lod.ts';
 import { createCanvasFallback } from './software.ts';
-import { pieceOwners, piecePose, motion, furnitureTint } from './game/geometry.ts';
+import { makeVehicleVisuals } from './art/vehicles/index.ts';
+import type { VehicleState } from './game/types.ts';
+import { pieceOwners, piecePose, motion, furnitureTint, editableFurniture } from './game/geometry.ts';
 
-export interface ViewFrame { eye:V3; yaw:number; pitch:number; objects:Record<string,ObjectState>; environment:Environment; settings:Settings; dt:number; }
+export interface ViewFrame { eye:V3; yaw:number; pitch:number; objects:Record<string,ObjectState>; environment:Environment; settings:Settings; dt:number; vehicles?:readonly VehicleState[]; playing?:boolean; frameTime?:number; }
 type Transform = {position:V3;rotation:V3};
 export type Resolver = (p:Piece, states:Record<string,ObjectState>)=>Transform;
 
@@ -33,7 +39,31 @@ function geometryFor(p:Piece):T.BufferGeometry {
   return new T.BoxGeometry(x,y,z);
 }
 const matteFallback=new T.MeshStandardMaterial({color:'#bbb09f',roughness:.86});
-type DrawGroup={anchor?:Piece;parts:T.BufferGeometry[];inverse?:T.Matrix4;material:T.MeshStandardMaterial;cast:boolean};
+type DrawGroup={anchor?:Piece;detail?:string;parts:T.BufferGeometry[];inverse?:T.Matrix4;material:T.MeshStandardMaterial;cast:boolean};
+export function estateDetailKey(p:Piece):string|undefined{
+  const villa=/^villa\.(\d{2})\.(?!arrival\.)/.exec(p.id);
+  if(villa)return villa[1];
+  if(p.id.startsWith("facility.clubhouse."))return "clubhouse";
+  return undefined;
+}
+
+// Pure render-budget policy: only small original-home belongings and furniture
+// that can be removed or moved without changing the building envelope.
+// Windows, hinges, curtains, entrances and unknown sliders always keep detail.
+export const MOVING_DETAIL_NEAR=24;
+export const MOVING_DETAIL_FAR=30;
+// Only carry assemblies whose complete rendered rest bounds fit within this
+// volume may use the tighter Low budget. Full furnishings never qualify.
+export const SMALL_ACCESSORY_MAX_EXTENT=.7;
+export const SMALL_ACCESSORY_NEAR=16;
+export const SMALL_ACCESSORY_FAR=20;
+export function isDistantDecorativeMotion(p:Piece,owner?:Entity):boolean {
+  if(!owner||!motion(owner))return false;
+  const interior=(zone:string)=>zone.startsWith('GF_')||zone.startsWith('L2_');
+  if(!interior(p.zone)||!interior(owner.zone))return false;
+  return owner.kind==='carry'||editableFurniture(owner)||
+    owner.kind==='slider'&&['drawer','blanket','table'].includes(owner.effect??'');
+}
 
 /** Batch each rigid assembly in its first member's rest coordinates. Its
  * run-time transform still comes from piecePose, the same solver used for
@@ -41,54 +71,121 @@ type DrawGroup={anchor?:Piece;parts:T.BufferGeometry[];inverse?:T.Matrix4;materi
 export function assembleResidence(scene:T.Scene,world:World,materials:Record<string,T.MeshStandardMaterial>,resolve:Resolver,dynamic:Set<string>){
   const owners=pieceOwners(world),groups=new Map<string,DrawGroup>();
   const tintCache=new Map<string,T.MeshStandardMaterial>();
-  const moving:{p:Piece;m:T.Mesh;original:T.MeshStandardMaterial;owner?:Entity;current?:string}[]=[];
+  const details=new Map<string,T.Group>();
+  function parent(detail?:string):T.Scene|T.Group {
+    if(!detail)return scene;
+    let group=details.get(detail);
+    if(!group){group=new T.Group();group.name="ESTATE_DETAIL_"+detail;details.set(detail,group);scene.add(group);}
+    return group;
+  }
+  const moving:{p:Piece;m:T.Mesh;original:T.MeshStandardMaterial;owner?:Entity;current?:string;bounds?:T.Box3;smallAccessory?:boolean}[]=[];
   const item=new T.Object3D(),matrix=new T.Matrix4();
-  let submitted=0,draws=0;
-  function place(g:T.BufferGeometry,material:T.MeshStandardMaterial,cast:boolean,anchor?:Piece){
+  let submitted=0,draws=0,fixedDraws=0,rigidDraws=0,separateDraws=0,eligibleDistanceDraws=0;
+  function place(g:T.BufferGeometry,material:T.MeshStandardMaterial,cast:boolean,anchor?:Piece,detail?:string,separate=false){
     const m=new T.Mesh(g,material);m.castShadow=cast;m.receiveShadow=!material.transparent;
     if(anchor){
       m.name=anchor.id;
       m.position.fromArray(anchor.position);m.rotation.fromArray([...(anchor.rotation??[0,0,0]),'XYZ']);
-      if(dynamic.has(anchor.id))moving.push({p:anchor,m,original:material,owner:owners.get(anchor.id)});
     }
-    m.matrixAutoUpdate=false;m.updateMatrix();scene.add(m);draws++;
+    m.matrixAutoUpdate=false;m.updateMatrix();parent(detail).add(m);draws++;
+    const isMoving=!!anchor&&dynamic.has(anchor.id);
+    if(separate)separateDraws++;else if(isMoving)rigidDraws++;else fixedDraws++;
+    if(anchor&&isMoving){
+      const owner=owners.get(anchor.id);
+      let bounds:T.Box3|undefined;
+      if(isDistantDecorativeMotion(anchor,owner)){
+        g.computeBoundingBox();
+        if(g.boundingBox){bounds=g.boundingBox.clone().applyMatrix4(m.matrix);eligibleDistanceDraws++;}
+      }
+      moving.push({p:anchor,m,original:material,owner,bounds});
+    }
   }
   for(const p of world.pieces){
-    const material=materials[p.material]??matteFallback;
+    const material=materials[estateSurfaceKey(p)]??materials[p.material]??matteFallback;
     if(Math.min(...p.size)<=0||!material.visible)continue;
     let g=geometryFor(p);mapSurface(g,p,world);submitted++;
     const cast=!material.transparent&&!['grass','terrain','soil','water'].includes(p.material)&&Math.max(...p.size)>.32;
     const movable=dynamic.has(p.id),owner=movable?owners.get(p.id):undefined;
+    const detail=estateDetailKey(p);
     if(material.transparent||p.material==='water'||owner?.id==='garden.parasol'){
-      place(g,material,cast,p);continue;
+      place(g,material,cast,p,detail,true);continue;
     }
-    const key=(owner?'mov/'+owner.id:'fix/'+p.zone)+'/'+material.uuid+'/'+cast;
+    const key=(detail??"always")+"/"+(owner?"mov/"+owner.id:"fix/"+staticSectorKey(p,world))+"/"+material.uuid+"/"+cast;
     item.position.fromArray(p.position);item.rotation.fromArray([...(p.rotation??[0,0,0]),'XYZ']);item.updateMatrix();
     const found=groups.get(key);
-    const batch=found??{anchor:movable?p:undefined,parts:[],inverse:movable?item.matrix.clone().invert():undefined,material,cast};
+    const batch=found??{anchor:movable?p:undefined,parts:[],inverse:movable?item.matrix.clone().invert():undefined,material,cast,detail};
     if(!found)groups.set(key,batch);
     if(!movable)g.applyMatrix4(item.matrix);
     else if(found)g.applyMatrix4(matrix.multiplyMatrices(batch.inverse!,item.matrix));
     batch.parts.push(g);
   }
   for(const b of groups.values()){
-    const {parts,material,cast,anchor}=b;
-    if(parts.length===1){place(parts[0],material,cast,anchor);continue;}
-    for(let i=0;i<parts.length;i++)if(parts[i].index){
+    const {parts,material,cast,anchor,detail}=b;
+    if(parts.length===1){place(parts[0],material,cast,anchor,detail);continue;}
+    // Keep index reuse when all sources are indexed; only homogenize mixed
+    // index layouts. This preserves the authored triangles and UV/light data.
+    if(parts.some(g=>!g.index))for(let i=0;i<parts.length;i++)if(parts[i].index){
       const g=parts[i];parts[i]=g.toNonIndexed();g.dispose();
     }
     const merged=mergeGeometries(parts);
-    if(!merged){for(const part of parts)place(part,material,cast,anchor);continue;}
-    place(merged,material,cast,anchor);for(const part of parts)part.dispose();
+    if(!merged){for(const part of parts)place(part,material,cast,anchor,detail);continue;}
+    place(merged,material,cast,anchor,detail);for(const part of parts)part.dispose();
   }
+  // Classify the whole authored carry assembly, not individual material leaves.
+  // If any leaf is not eligible (e.g. outdoors), preserve the original budget.
+  const carryGroups=new Map<Entity,typeof moving>();
+  for(const entry of moving)if(entry.owner?.kind==='carry'){
+    let group=carryGroups.get(entry.owner);
+    if(!group)carryGroups.set(entry.owner,group=[]);
+    group.push(entry);
+  }
+  let smallAccessoryDraws=0;
+  const completeBounds=new T.Box3(),extent=new T.Vector3();
+  for(const group of carryGroups.values()){
+    if(group.some(entry=>!entry.bounds))continue;
+    completeBounds.makeEmpty();
+    for(const entry of group)completeBounds.union(entry.bounds!);
+    completeBounds.getSize(extent);
+    const largestSide=Math.max(extent.x,extent.y,extent.z);
+    if(completeBounds.isEmpty()||!Number.isFinite(largestSide)||largestSide>SMALL_ACCESSORY_MAX_EXTENT)continue;
+    for(const entry of group){entry.smallAccessory=true;smallAccessoryDraws++;}
+  }
+  let movingDistanceHidden=0,smallAccessoryDistanceHidden=0;
+  const stats={submitted,draws,moving:moving.length,fixedDraws,rigidDraws,separateDraws,eligibleDistanceDraws,smallAccessoryDraws,
+    get movingDistanceHidden(){return movingDistanceHidden;},
+    get smallAccessoryDistanceHidden(){return smallAccessoryDistanceHidden;},
+    get movingDistanceVisible(){return moving.length-movingDistanceHidden;},
+    // Visibility flags only; renderer.info.render.calls is still the actual
+    // submission count (frustum, material and pass selection can differ).
+    get movingHierarchyVisible(){let count=0;for(const {m} of moving)if(m.visible&&m.parent?.visible!==false)count++;return count;}
+  };
   return {
-    stats:{submitted,draws,moving:moving.length},
-    update(states:Record<string,ObjectState>){
+    stats,
+    details,
+    update(states:Record<string,ObjectState>,camera?:T.PerspectiveCamera,quality?:string,override?:GraphicsOverrides['lodDistance']){
+      const cull=camera!==undefined&&quality==='low'&&override!=='off';
+      const multiplier=override==='near'?.7:override==='far'?1.5:1;
+      movingDistanceHidden=0;smallAccessoryDistanceHidden=0;
       for(const entry of moving){
-        const {p,m,original,owner}=entry;
+        const {p,m,original,owner,bounds}=entry;
         const {position:[x,y,z],rotation:[a,b,c]}=resolve(p,states);
         if(x!==m.position.x||y!==m.position.y||z!==m.position.z||a!==m.rotation.x||b!==m.rotation.y||c!==m.rotation.z){
           m.position.set(x,y,z);m.rotation.set(a,b,c,'XYZ');m.updateMatrix();
+          if(bounds&&m.geometry.boundingBox)bounds.copy(m.geometry.boundingBox).applyMatrix4(m.matrix);
+        }
+        if(bounds){
+          if(cull&&camera){
+            const {min,max}=bounds,{x,z}=camera.position;
+            const dx=Math.max(min.x-x,0,x-max.x),dz=Math.max(min.z-z,0,z-max.z);
+            // Preserve the explicit Far preference and all larger movable
+            // furnishings. Even custom Near restores small details >11m
+            // away, well beyond the gameplay interaction reach (max 5m).
+            const tight=entry.smallAccessory&&override!=='far';
+            const distance=(tight?(m.visible?SMALL_ACCESSORY_FAR:SMALL_ACCESSORY_NEAR):
+              (m.visible?MOVING_DETAIL_FAR:MOVING_DETAIL_NEAR))*multiplier;
+            m.visible=dx*dx+dz*dz<=distance*distance;
+          }else m.visible=true;
+          if(!m.visible){movingDistanceHidden++;if(entry.smallAccessory)smallAccessoryDistanceHidden++;}
         }
         const tint=furnitureTint(p,owner,owner?states[owner.id]:undefined);
         if(tint===entry.current)continue;
@@ -109,11 +206,12 @@ export function assembleResidence(scene:T.Scene,world:World,materials:Record<str
 }
 
 
-export function createView(host:HTMLElement,world:World) {
+export function createView(host:HTMLElement,world:World,initialSettings?:Settings) {
   const {resolve,dynamic}=dynamicResolver(world);
   let renderer:T.WebGLRenderer;
   const canvas=document.createElement('canvas');
-  const graphics=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:false});
+  const initialAA=initialSettings?activeGraphics(initialSettings)?.antialias??true:true;
+  const graphics=canvas.getContext('webgl2',{alpha:false,antialias:initialAA,powerPreference:'high-performance',preserveDrawingBuffer:false});
   if(!graphics)return createCanvasFallback(host,world,resolve);
   try {renderer=new T.WebGLRenderer({canvas,context:graphics});}catch{return createCanvasFallback(host,world,resolve);}
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
@@ -124,25 +222,48 @@ export function createView(host:HTMLElement,world:World) {
   const visuals=setupVisuals(scene,renderer,world);
   const materials=visuals.materials??{};
   const batches=assembleResidence(scene,world,materials,resolve,dynamic);
-  let quality='',width=0,height=0,last:ViewFrame|undefined; let lost=false; let alternative:ReturnType<typeof createCanvasFallback>|undefined;
+  const vehicleVisuals=makeVehicleVisuals(scene);
+  const lod=createEstateLOD(scene,world,materials,batches.details);
+  const lowBudget=new LowRenderBudget();
+  const perfSearch=globalThis.location?.search; const fixedLowScale=perfSearch?parsePerfScale(perfSearch):undefined;
+  let quality='',budgetKey='',visualKey='',width=0,height=0,last:ViewFrame|undefined,appliedPixelRatio:number|undefined; let lost=false; let alternative:ReturnType<typeof createCanvasFallback>|undefined;
   canvas.addEventListener('webglcontextlost',ev=>{ev.preventDefault();lost=true;canvas.hidden=true;alternative=createCanvasFallback(host,world,resolve);if(last)alternative.render(last);});
-  canvas.addEventListener('webglcontextrestored',()=>{alternative?.dispose();alternative=undefined;lost=false;canvas.hidden=false;quality='';});
+  canvas.addEventListener('webglcontextrestored',()=>{alternative?.dispose();alternative=undefined;lost=false;canvas.hidden=false;quality='';budgetKey='';visualKey='';appliedPixelRatio=undefined;});
   function render(f:ViewFrame){
     last=f;if(lost){alternative?.render(f);return;}
     const requested=f.settings.quality==='auto'?(matchMedia('(pointer: coarse)').matches?'low':'high'):f.settings.quality;
     const w=Math.max(1,host.clientWidth), h=Math.max(1,host.clientHeight);
-    if(requested!==quality||width!==w||height!==h){
-      quality=requested;width=w;height=h;
-      renderer.setPixelRatio(Math.min(devicePixelRatio,requested==='ultra'?2:requested==='high'?1.45:requested==='medium'?1.13:.85));
-      renderer.setSize(width,height,false);renderer.shadowMap.enabled=quality!=='low';
+    const overrides=activeGraphics(f.settings);
+    const resized=width!==w||height!==h;
+    const presetDistance=requested==='high'||requested==='ultra'?180:95;
+    const nominal=requested==='low'?.85:requested==='ultra'?2:requested==='high'?1.45:1.13;
+    const adaptive=overrides?.adaptiveResolution??requested==='low';
+    const maximum=overrides?.renderScale??nominal;
+    const nextBudgetKey=[requested,adaptive,maximum].join('/');
+    if(nextBudgetKey!==budgetKey){
+      budgetKey=nextBudgetKey;lowBudget.reset(maximum,overrides?.renderScale===undefined?.55:Math.min(.55,maximum),requested==='low'?Math.min(.65,maximum):maximum);
     }
+    const nextVisualKey=[requested,overrides?.textureQuality,overrides?.shadows].join('/');
+    if(nextVisualKey!==visualKey){
+      visualKey=nextVisualKey;setSurfaceQuality(materials,requested,overrides);
+      renderer.shadowMap.enabled=overrides?.shadows===undefined?requested!=='low':overrides.shadows!=='off';
+    }
+    quality=requested;camera.far=overrides?.viewDistance??presetDistance;
+    const scale=requested==='low'&&fixedLowScale!==undefined?fixedLowScale:
+      adaptive?lowBudget.sample(f.frameTime,f.playing===true&&!document.hidden&&document.hasFocus?.()===true):maximum;
+    const ratio=overrides?.renderScale!==undefined?scale:Math.min(devicePixelRatio,scale);
+    if(appliedPixelRatio!==ratio){renderer.setPixelRatio(ratio);appliedPixelRatio=ratio;}
+    if(resized){width=w;height=h;renderer.setSize(width,height,false);}
     camera.aspect=w/h;camera.fov=2*Math.atan(Math.tan(f.settings.fov*Math.PI/360)/camera.aspect)*180/Math.PI;camera.updateProjectionMatrix();
     camera.position.fromArray(f.eye);camera.rotation.set(f.pitch,f.yaw,0);
-    batches.update(f.objects);
-    visuals.update(f.environment,f.dt,camera,requested,f.objects);
+    lod.update(camera,requested,overrides?.lodDistance);
+    batches.update(f.objects,camera,requested,overrides?.lodDistance);
+    vehicleVisuals.update(f.vehicles??[],camera.position,requested,overrides?.lodDistance);
+    visuals.update(f.environment,f.dt,camera,requested,f.objects,overrides);
+    if(overrides?.viewDistance!==undefined&&scene.fog instanceof T.FogExp2&&scene.fog.density<.1)scene.fog.density*=presetDistance/camera.far;
     renderer.render(scene,camera);
   }
-  return { ready:visuals.ready, get mode(){return lost?'canvas':'webgl';},get canvas(){return alternative?.canvas??canvas;},render, screenshot(){
+  return { ready:visuals.ready, get stats(){return { ...batches.stats, ...lod.stats, calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, geometries:renderer.info.memory.geometries, renderScale:appliedPixelRatio??1, pixelWidth:canvas.width, pixelHeight:canvas.height, requestedQuality:quality, antialias:graphics.getContextAttributes?.()?.antialias??initialAA, viewDistance:camera.far, fixedLowScale:quality==='low'?(fixedLowScale??null):null };}, get mode(){return lost?'canvas':'webgl';},get canvas(){return alternative?.canvas??canvas;},render, screenshot(){
     if(alternative)return alternative.screenshot();if(last)render(last);return canvas.toDataURL('image/png');
-  }, dispose(){alternative?.dispose();batches.dispose();visuals.dispose?.();renderer.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});canvas.remove();} };
+  }, dispose(){alternative?.dispose();lod.dispose();batches.dispose();vehicleVisuals.dispose();visuals.dispose?.();renderer.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});canvas.remove();} };
 }

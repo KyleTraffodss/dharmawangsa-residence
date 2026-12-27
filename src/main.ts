@@ -1,12 +1,14 @@
 /// <reference types="vite/client" />
 import './screen.css';
-import { defaults, type Settings, type V3 } from './contract.ts';
+import { defaults, poolsOf, sanitizeGraphics, activeGraphics, type Settings, type V3 } from './contract.ts';
 import { buildWorld } from './world/index.ts';
 import { createView } from './render.ts';
 import { makeGame, SaveStore, type ActionResult } from './game/index.ts';
 import { mountUI } from './ui/index.ts';
 import { createAudio } from './ui/audio.ts';
 import type { UIView } from './ui/types.ts';
+import { createFrameProfile } from './game/frame-profile.ts';
+import { createFramePacer } from './game/frame-pacing.ts';
 
 const host=document.querySelector<HTMLElement>('#world')!;
 const overlay=document.querySelector<HTMLElement>('#interface')!;
@@ -18,11 +20,12 @@ function checkedSettings(x:unknown):Settings{
     const v=o[k];return typeof v==='number'&&Number.isFinite(v)?Math.max(min,Math.min(max,v)):defaults[k] as number;
   };
   const flag=(k:keyof Settings)=>typeof o[k]==='boolean'?o[k] as boolean:defaults[k] as boolean;
-  return {quality,fov:n('fov',70,110),sensitivity:n('sensitivity',.2,3),master:n('master',0,1),ambience:n('ambience',0,1),sfx:n('sfx',0,1),textScale:n('textScale',.9,1.6),invertY:flag('invertY'),reducedMotion:flag('reducedMotion'),reticle:flag('reticle'),touch:flag('touch')};
+  const graphics=sanitizeGraphics(o.graphics);
+  return {quality,...(graphics?{graphics}:{}),fov:n('fov',70,110),sensitivity:n('sensitivity',.2,3),master:n('master',0,1),ambience:n('ambience',0,1),sfx:n('sfx',0,1),...(typeof o.muted==='boolean'?{muted:o.muted}:{}),...(typeof o.music==='boolean'?{music:o.music}:{}),textScale:n('textScale',.9,1.6),invertY:flag('invertY'),reducedMotion:flag('reducedMotion'),reticle:flag('reticle'),touch:flag('touch')};
 }
 function getSettings():Settings{
   try{return checkedSettings(JSON.parse(localStorage.getItem(settingKey)??'null'));}
-  catch{return {...defaults};}
+  catch{return checkedSettings(null);}
 }
 let settings=getSettings();
 const view: UIView={mode:'loading',settings,environment:{hour:15.8,weather:'clear',running:false},phase:'Menyiapkan denah dan benda rumah.'};
@@ -34,6 +37,10 @@ let save:Awaited<ReturnType<typeof store.read>>=null;
 let creativeSave:Awaited<ReturnType<typeof store.read>>=null, noteUntil=0, touchForward=0,touchSide=0,joyLookX=0,joyLookY=0;
 let lastTarget='', selected=0, lastAutosave=0, pointerOwned=false, showHelp=true;
 let lastAudio=0, lastHud=0, anim=0, last=0,lastRender=0;
+let qaFrameMs=0;
+const frameProfile=new URLSearchParams(location.search).get('perf')==='1'?createFrameProfile():undefined;
+let profileTickMs=0,profileWasValid=false;
+const framePacer=createFramePacer();
 const keys=new Set<string>(), keyboard=new Map<string,string>();
 let saveQueue:Promise<void>=Promise.resolve();
 const coarse=()=>matchMedia('(pointer: coarse)').matches;
@@ -51,9 +58,11 @@ function paintUI(){
   if(game){
     view.environment={...game.environment};
     view.zone=game.zone?.id;
-    view.position=[...game.player.position] as V3;view.yaw=game.player.yaw;
+    view.position=[...game.player.position] as V3;view.yaw=game.cameraYaw;
+    view.driving=game.vehicle?{kind:game.vehicle.kind,speedKmh:Math.round(Math.abs(game.vehicle.speed)*3.6),reversing:game.vehicle.speed<-.1}:undefined;
     view.held=game.held?.label;view.posture=game.player.mode;
-    const target=editor?.selected??game.target;
+    const vehicleTarget=game.vehicle??game.nearVehicle;
+    const target=vehicleTarget?{id:vehicleTarget.id,label:vehicleTarget.kind==='car'?'Mobil':'Motor',detail:undefined}:editor?.selected??game.target;
     if(target?.id!==lastTarget){selected=0;lastTarget=target?.id??'';}
     const acts=game.actions;
     if(selected>=acts.length)selected=0;
@@ -90,11 +99,11 @@ function acquirePointer(){
   }catch{toast('Gunakan Q/R atau tombol panah untuk menoleh.');}
 }
 function play(tryMouse:boolean){
-  view.mode='play';view.panel=undefined;clearInput();void audio.unlock(settings).catch(()=>{});if(tryMouse)acquirePointer(); paintUI();
+  view.mode='play';view.panel=undefined;framePacer.reset();clearInput();void audio.unlock(settings).catch(()=>{});if(tryMouse)acquirePointer(); paintUI();
 }
 function pause(panel?:UIView['panel']){
   if(view.mode!=='play'&&view.mode!=='photo')return;
-  view.mode='pause';view.panel=panel;clearInput();releasePointer();audio.suspend();void flush();paintUI();
+  view.mode='pause';view.panel=panel;framePacer.reset();clearInput();releasePointer();audio.suspend();void flush();paintUI();
 }
 function applySettings(s:Settings){
   settings=checkedSettings(s);
@@ -109,8 +118,9 @@ function notify(r:ActionResult,report=true){
 function contextAct(verb?:string){
   if(view.mode!=='play'||!game)return;
   const id=game.actions[selected]?.id;
-  const editing=!!game.creative?.selected;
+  const editing=!!game.creative?.selected,driving=!!game.vehicle;
   const result=game.act(verb??id);
+  if(driving!==!!game.vehicle){selected=0;lastTarget='';clearInput();}
   if(editing!==!!game.creative?.selected){
     // Do not let a held movement key turn an editor nudge into a step on
     // the next frame. The HUD also releases its joystick pointer here.
@@ -129,6 +139,7 @@ function keyboardAction(code:string,down:boolean){
   if(keys.has(code))return;
   keys.add(code);
   if(view.mode!=='play')return;
+  if(code==='KeyH'&&game?.vehicle){audio.cue('horn',game.vehicle.position);return;}
   const bindings:Record<string,string|undefined>={KeyE:undefined,KeyF:'inspect',KeyX:'alternate',KeyV:'rotate',KeyG:'drop',KeyT:'throw'};
   if(game?.creative?.selected)Object.assign(bindings,{KeyE:'place',KeyF:'reset-placement',KeyX:'recolor',KeyG:'cancel'});
   if(Object.hasOwn(bindings,code))contextAct(bindings[code]);
@@ -249,7 +260,7 @@ function onKey(ev:KeyboardEvent){
   if(view.mode!=='play')return;
   if((ev.target instanceof HTMLInputElement)||(ev.target instanceof HTMLSelectElement)||(ev.target instanceof HTMLTextAreaElement))return;
   const code=ui.mapKey?.(ev.code)??ev.code;
-  const recognized=/^(Key[WASDQRECXFGVT]|Arrow(?:Left|Right|Up|Down)|Shift(?:Left|Right)|Space|Escape|Tab|BracketLeft|BracketRight)$/.test(code);
+  const recognized=/^(Key[WASDQRECXFGVTH]|Arrow(?:Left|Right|Up|Down)|Shift(?:Left|Right)|Space|Escape|Tab|BracketLeft|BracketRight)$/.test(code);
   if(!recognized)return;
   ev.preventDefault();if(ev.repeat)return;
   keyboard.set(ev.code,code);keyboardAction(code,true);
@@ -272,22 +283,42 @@ host.addEventListener('wheel',ev=>{
 window.addEventListener('pagehide',()=>{if(view.mode==='play')void flush();});
 const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b));
 const lim=(n:number)=>Math.max(-1,Math.min(1,n));
+let wasBraking=false;
 function input(now:number,dt:number){
   if(!game)return;
   const sensitivityBase=1.5;
   const yaw=Number(keys.has('ArrowRight')||keys.has('KeyR'))-Number(keys.has('ArrowLeft')||keys.has('KeyQ'));
   const pitch=axis('ArrowDown','ArrowUp');
   game.look(joyLookX+yaw*dt*355*sensitivityBase,joyLookY+pitch*dt*250*sensitivityBase);joyLookX=joyLookY=0;
+  const vehicleBefore=game.vehicle, speedBefore=vehicleBefore?.speed??0;
+  const braking=keys.has('Space');
+  const tickStart=frameProfile?performance.now():0;
   game.step(dt,{forward:lim(axis('KeyW','KeyS')+touchForward),right:lim(axis('KeyD','KeyA')+touchSide),run:keys.has('ShiftLeft')||keys.has('ShiftRight'),crouch:keys.has('KeyC'),jump:keys.has('Space')});
+  if(frameProfile)profileTickMs=performance.now()-tickStart;
+  const vehicleAfter=game.vehicle;
+  if(vehicleBefore&&vehicleAfter===vehicleBefore&&Math.abs(speedBefore)>2){
+    const lost=Math.abs(speedBefore)-Math.abs(vehicleAfter.speed);
+    if(braking&&!wasBraking)audio.cue('brake',vehicleAfter.position,.6);
+    else if(!braking&&lost>2.7)audio.cue('impact',vehicleAfter.position,Math.min(1,lost/7));
+  }
+  wasBraking=braking;
   for(const event of game.drainEvents())notify(event,event.verb!=='footstep' && event.verb!=='step');
   if(now-lastAutosave>18000){lastAutosave=now;if(now>25000)void flush();}
 }
 function frame(now:number){
   anim=requestAnimationFrame(frame);
+  if(import.meta.env.DEV)qaFrameMs=last ? now-last : 0;
+  const rafMs=last?now-last:0;
   const dt=Math.min(.128,Math.max(0,(now-(last||now))*.001));last=now;
+  const profileValid=!!frameProfile&&view.mode==='play'&&!document.hidden&&document.hasFocus();
+  if(frameProfile&&!profileValid&&profileWasValid){frameProfile.invalidate();framePacer.reset();}
+  profileWasValid=profileValid;
+  const frameStart=profileValid?performance.now():0;
+  let inputMs=0,audioMs=0,hudMs=0;
   if(!game||!display)return;
-  if(view.mode==='play')input(now,dt);
+  if(view.mode==='play'){input(now,dt);if(profileValid)inputMs=performance.now()-frameStart;}
   if(now-lastAudio>140&&view.mode==='play'){
+    const audioStart=profileValid?performance.now():0;
     lastAudio=now;
     const openRatio=world.entities.filter(e=>e.kind==='hinge'&&/door|pintu/i.test(e.label)).some(e=>(game!.objects[e.id]?.current??0)>.75) ? .45 : 0;
     const emitters=world.entities.flatMap(e=>{
@@ -304,15 +335,24 @@ function frame(now:number){
       const level=timed?.6:s.current*(e.kind==='screen'?(s.level??1):1);
       return [{id:e.id,sound,position:e.position,zone:e.zone,level:Math.min(1,level)}];
     });
-    audio.update({settings,environment:game.environment,position:game.eye,yaw:game.player.yaw,zone:game.zone?.id??'',underwater:game.player.underwater,openings:openRatio,emitters});
+    const pools=poolsOf(world).map(p=>({position:[(p.min[0]+p.max[0])*.5,p.surface,(p.min[2]+p.max[2])*.5] as V3,pump:(game!.objects[p.pumpId??'pool.pump']?.current??0)>.1}));
+    audio.update({pools,settings,environment:game.environment,position:game.vehicle?.position??game.eye,yaw:game.cameraYaw,vehicles:game.vehicles,playerVehicle:game.vehicle?.id,zone:game.zone?.id??'',underwater:game.player.underwater,openings:openRatio,emitters});
+    if(profileValid)audioMs=performance.now()-audioStart;
   }
   if(view.message&&now>noteUntil)view.message=undefined;
-  if(now-lastHud>110){paintUI();lastHud=now;}
+  if(now-lastHud>110){const hudStart=profileValid?performance.now():0;paintUI();lastHud=now;if(profileValid)hudMs=performance.now()-hudStart;}
   if(view.mode!=='play'&&now-lastRender<65)return;
+  const fpsLimit=activeGraphics(settings)?.fpsLimit??0;
+  if(!framePacer.shouldRender(now,fpsLimit,view.mode==='play')){
+    if(profileValid&&frameProfile)frameProfile.record({rafMs,inputMs,tickMs:profileTickMs,audioMs,hudMs,renderCpuMs:0,frameCpuMs:performance.now()-frameStart});
+    return;
+  }
   const renderDt=Math.min(.1,(now-(lastRender||now))*.001);lastRender=now;
   const staged=view.mode==='title';
   const eye:V3=staged?[.15,2.35,23.1]:game.eye;
-  display.render({eye,yaw:staged ? .028 : game.player.yaw,pitch:staged ? .075 : game.player.pitch,objects:game.renderObjects,environment:game.environment,settings,dt:renderDt});
+  const renderStart=profileValid?performance.now():0;
+  display.render({eye,yaw:staged ? .028 : game.cameraYaw,pitch:staged ? .075 : game.cameraPitch,vehicles:game.vehicles,objects:game.renderObjects,environment:game.environment,settings,dt:renderDt,playing:view.mode==='play',frameTime:now});
+  if(profileValid&&frameProfile){framePacer.recordSubmission(now);const end=performance.now();frameProfile.record({rafMs,inputMs,tickMs:profileTickMs,audioMs,hudMs,renderCpuMs:end-renderStart,frameCpuMs:end-frameStart});}
 }
 let world:ReturnType<typeof buildWorld>;
 async function launch(){
@@ -321,13 +361,29 @@ async function launch(){
     await new Promise<void>(go=>requestAnimationFrame(()=>go()));
     world=buildWorld(); view.zones=world.zones;view.phase='Menyiapkan kontrol, material, dan simpanan.';paintUI();
     game=normalGame=makeGame(world,settings);
-    display=createView(host,world);
+    display=createView(host,world,settings);
     display.canvas.setAttribute('aria-label','Pemandangan rumah dalam tiga dimensi');
     await Promise.all([game.ready.catch(()=>{}), display.ready, store.read().then(found=>{save=found;}).catch(()=>{}),
       store.read('creative').then(found=>{creativeSave=found;}).catch(()=>{})]);
     view.creativeRecovery=store.unreadable.has('creative');
     view.mode='title';paintUI();anim=requestAnimationFrame(frame);
   }catch(err){console.error(err);view.mode='error';view.phase='Rumah belum bisa dimuat. Coba muat ulang dari jaringan yang stabil.';paintUI();}
+}
+// Explicit opt-in production performance telemetry; no player state or mutable controls.
+if(frameProfile){Object.defineProperty(window,'__ESTATE_PERF__',{configurable:true,value:Object.freeze({snapshot:()=>({
+  mode:view.mode,visibility:document.visibilityState,focused:document.hasFocus(),quality:settings.quality,
+  canvas:display?{width:display.canvas.width,height:display.canvas.height,cssWidth:display.canvas.clientWidth,cssHeight:display.canvas.clientHeight}:null,
+  renderStats:display&&'stats' in display&&display.mode==='webgl'?{...display.stats}:null,
+  submissionStats:framePacer.snapshot(),
+  ...frameProfile.snapshot(),
+})})});}
+// Explicit DEV-only diagnostics. The production build tree-shakes this branch.
+if(import.meta.env.DEV && new URLSearchParams(location.search).get('qa')==='estate'){
+  void import('./game/qa-state.ts').then(({estateSnapshot})=>{
+    Object.defineProperty(window,'__ESTATE_QA__',{ configurable:true,value:Object.freeze({
+      snapshot:()=>estateSnapshot(game,view.mode,settings,pointerOwned,qaFrameMs,keys),
+    }) });
+  });
 }
 void launch();
 if(import.meta.hot)import.meta.hot.dispose(()=>{cancelAnimationFrame(anim);audio.dispose();normalGame?.dispose();creativeGame?.dispose();display?.dispose();ui.dispose?.();});

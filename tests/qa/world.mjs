@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {byFamily,zones} from './common.mjs';
+import {estateFamilies,estateByFamily} from './estate-families.mjs';
 import {pieceOwners} from '../../src/game/geometry.ts';
 
 export const familyOf = e=>e.family || (byFamily.has(e.id)?e.id:null);
@@ -65,11 +66,21 @@ export function validateWorld(world){
     assert.ok(e.label?.trim(),'Missing prompt name: '+e.id);
     assert.ok(zoneIds.has(e.zone),'Unknown entity zone: '+e.id+' / '+e.zone);
     const family=familyOf(e);
-    if(family)assert.ok(byFamily.has(family)||family===e.zone+'-portal','Unknown family: '+family+' / '+e.id);
+    if(family)assert.ok(byFamily.has(family)||estateByFamily.has(family)||family===e.zone+'-portal','Unknown family: '+family+' / '+e.id);
+    const added=estateByFamily.get(family);
+    if(added){
+      assert.equal(e.id,added.entityId,'Wrong estate family entity: '+family);
+      assert.equal(e.zone,added.zone,'Wrong estate family zone: '+family);
+      assert.equal(e.kind,added.kind,'Wrong estate family kind: '+family);
+    }
     for(const name of e.pieces??[])assert.ok(pieceIds.has(name)||groupIds.has(name),'Missing piece/group: '+e.id+' / '+name);
     assert.ok(ownerGroups.get(e.id).length,'No physical mesh binding: '+e.id);
     if(e.kind==='slider'||e.kind==='curtain')assert.ok(e.travel?.some(x=>Math.abs(x)>.001),'Slider has zero travel: '+e.id);
     if(e.kind==='hinge')assert.ok(e.pivot,'Missing hinge pivot: '+e.id);
+  }
+  for(const added of estateFamilies){
+    assert.equal(world.entities.filter(e=>e.family===added.id&&e.id===added.entityId).length,1,
+      'Missing estate family: '+added.id+' / '+added.entityId);
   }
   return {owners,ownerGroups};
 }

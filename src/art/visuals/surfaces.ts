@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { lightField } from './daylight.ts';
 import { retainPleats } from './finish.ts';
-import type { MaterialSpec, ObjectState, Piece, World } from '../../contract.ts';
+import { createEstatePbr } from './estate-pbr.ts';
+import type { GraphicsOverrides, MaterialSpec, ObjectState, Piece, World } from '../../contract.ts';
 
 // Physical widths of the authored tiles. For the tinted derivatives "color" is
 // the intended average paint/stone colour, not the colour of a lighting pass.
@@ -34,17 +35,32 @@ export const palette:Record<string,MaterialSpec>={
   poolFallbackWater:{color:'#49929c',opacity:.62,roughness:.15},
 };
 
+// Estate materials are render-only aliases. Never change a Piece's logical
+// material ID: the original residence keeps its authored scan and palette.
+const estatePbrAmplitude:Readonly<Record<string,number>>=Object.freeze({
+  aLime:.45,aStone:.48,aTimber:.32,aEave:.32,concrete:.36,asphalt:.55,aFrame:.16,
+});
+export function estateSurfaceKey(piece:Pick<Piece,'id'|'material'>):string{
+  return /^(?:estate|villa|facility)\./.test(piece.id)&&Object.prototype.hasOwnProperty.call(estatePbrAmplitude,piece.material)
+    ?piece.material+'@estate-pbr':piece.material;
+}
+
 /** Meter-based axis projection baked into geometry before batching. Offset is
  * fixed in the rest pose: the grain never swims when a door/drawer is moved.
  * The horizontal face of a walnut cut follows depth; teak follows width. */
 export function mapSurface(geometry:T.BufferGeometry,piece:Piece,world:World){
   retainPleats(world,piece,geometry);
   const spec=world.palette[piece.material], name=spec?.texture;
-  if(!name||!scan[name])return;
+  const authored=name?scan[name]:undefined;
+  const estate=estateSurfaceKey(piece)!==piece.material;
+  // Untextured concrete and powder-coated frames receive physical UV0 only on
+  // the estate aliases; all authored scan spans and grain orientation remain.
+  const span=authored?.[1]??(estate?(piece.material==='concrete'?2.5:piece.material==='aFrame'?2:undefined):undefined);
+  if(span===undefined)return;
   const pos=geometry.getAttribute('position'),n=geometry.getAttribute('normal');
   if(!n||!pos)return;
   const uv=geometry.getAttribute('uv')??new T.BufferAttribute(new Float32Array(pos.count*2),2);
-  const span=scan[name][1], [uSpan,vSpan]=spec.repeat??[span,span];
+  const [uSpan,vSpan]=spec?.repeat??[span,span];
   const [ox,oy,oz]=piece.position;
   const round=piece.shape==='sphere'||piece.shape==='cylinder'||piece.shape==='cone';
   for(let i=0;i<pos.count;i++){
@@ -70,6 +86,38 @@ export function mapSurface(geometry:T.BufferGeometry,piece:Piece,world:World){
   uv.needsUpdate=true;
 }
 
+/** Bound fixed opaque merge batches geographically so Three can frustum-cull
+ * whole meshes. Original-home rooms retain their own batches. An estate
+ * detail building can share a compact floor batch across authored zones:
+ * the entire floor must fit the sector, and the renderer keeps its detail
+ * group, material identity and shadow flags separate. Estate exteriors use
+ * shared geographic cells rather than arbitrarily partitioning each plot,
+ * road and parking zone. Oversized slabs never inherit prop batch bounds.
+ * Only fixed opaque pieces enter this function; collision and identity are
+ * unchanged, and dynamic/transparent pieces use their dedicated paths. */
+export function staticSectorKey(p:Piece,world:World):string{
+  const span=24;
+  if(Math.hypot(p.size[0],p.size[2])>span)return `${p.zone}/wide/${p.id}`;
+  const zone=world.zones.find(z=>z.id===p.zone);
+  const villa=/^villa\.(\d{2})\.(?!arrival\.)/.exec(p.id)?.[1];
+  const clubhouse=p.id.startsWith('facility.clubhouse.');
+  const family=villa?'VILLA_'+villa:clubhouse?'EXT_FACILITY_CLUBHOUSE':undefined;
+  const belongs=(id:string)=>family!==undefined&&(id===family||id.startsWith(family+'_'));
+  if(zone&&family&&belongs(zone.id)){
+    let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
+    for(const room of world.zones){
+      if(!belongs(room.id)||room.floor!==zone.floor)continue;
+      minX=Math.min(minX,room.min[0]);minZ=Math.min(minZ,room.min[2]);
+      maxX=Math.max(maxX,room.max[0]);maxZ=Math.max(maxZ,room.max[2]);
+    }
+    if(maxX-minX<=span&&maxZ-minZ<=span)return `${family}/floor/${zone.floor}`;
+  }
+  const cell=`cell/${Math.floor(p.position[0]/span)}/${Math.floor(p.position[2]/span)}`;
+  if(zone&&/^EXT_(ESTATE|FACILITY)(_|$)/.test(zone.id)&&!clubhouse)return 'estate/'+cell;
+  if(zone&&zone.max[0]-zone.min[0]<=span&&zone.max[2]-zone.min[2]<=span)return p.zone;
+  return `${p.zone}/${cell}`;
+}
+
 /** Isolate emitters per circuit; shared furniture & glass remain batchable. */
 export function splitCircuits(world:World){
   const byId=new Map(world.pieces.map(p=>[p.id,p]));
@@ -84,6 +132,35 @@ export function splitCircuits(world:World){
     }
   }
 }
+// Low keeps authored diffuse textures and scalar PBR values, but avoids two
+// additional texture reads per fragment. Keep the same material identities so
+// static batches, lighting bindings and LOD meshes never need rebuilding.
+const retainedSurfaceMaps=new WeakMap<T.MeshStandardMaterial,{normal:T.Texture|null;rough:T.Texture|null}>();
+const failedSurfaceMaps=new WeakSet<T.Texture>();
+const estateSurfaceControllers=new WeakMap<Record<string,T.MeshStandardMaterial>,{
+  controller:ReturnType<typeof createEstatePbr>;managed:Set<T.MeshStandardMaterial>;
+}>();
+export function setSurfaceQuality(materials:Record<string,T.MeshStandardMaterial>,quality:string,graphics?:GraphicsOverrides):void{
+  const low=(graphics?.enabled&&graphics.textureQuality!==undefined)?graphics.textureQuality==='low':quality==='low';
+  const estate=estateSurfaceControllers.get(materials);
+  estate?.controller.setLow(low);
+  for(const m of Object.values(materials)){
+    if(estate?.managed.has(m))continue;
+    if(low){
+      if(retainedSurfaceMaps.has(m)||(!m.normalMap&&!m.roughnessMap))continue;
+      retainedSurfaceMaps.set(m,{normal:m.normalMap,rough:m.roughnessMap});
+      m.normalMap=null;m.roughnessMap=null;m.needsUpdate=true;
+    }else{
+      const saved=retainedSurfaceMaps.get(m);if(!saved)continue;
+      const normal=saved.normal&&!failedSurfaceMaps.has(saved.normal)?saved.normal:null;
+      const rough=saved.rough&&!failedSurfaceMaps.has(saved.rough)?saved.rough:null;
+      retainedSurfaceMaps.delete(m);
+      if(m.normalMap!==normal||m.roughnessMap!==rough){
+        m.normalMap=normal;m.roughnessMap=rough;m.needsUpdate=true;
+      }
+    }
+  }
+}
 export function surfaces(world:World,renderer:T.WebGLRenderer|null){
   const materials:Record<string,T.MeshStandardMaterial>={};
   const textures=new Map<string,T.Texture>(),promises:Promise<void>[]=[];
@@ -92,6 +169,8 @@ export function surfaces(world:World,renderer:T.WebGLRenderer|null){
   const lights:{material:T.MeshStandardMaterial;id:string;initial:number}[]=[];
   const initial=new Map(world.entities.map(e=>[e.id,e.initial??0]));
   const anisotropy=renderer?Math.min(4,renderer.capabilities.getMaxAnisotropy()):1;
+  const estatePbr=createEstatePbr(loader,anisotropy), managed=new Set<T.MeshStandardMaterial>();
+  estateSurfaceControllers.set(materials,{controller:estatePbr,managed});
   const map=(name:string,channel:'color'|'normal'|'rough')=>{
     const file=name+'-'+channel;
     const existing=textures.get(file);if(existing)return existing;
@@ -101,6 +180,7 @@ export function surfaces(world:World,renderer:T.WebGLRenderer|null){
     let tex:T.Texture;
     promises.push(new Promise<void>(resolve=>{
       tex=loader!.load(url,()=>resolve(),undefined,()=>{
+        failedSurfaceMaps.add(tex);
         for(const mat of Object.values(materials)){
           if(mat.map===tex)mat.map=null;
           if(mat.normalMap===tex)mat.normalMap=null;
@@ -138,8 +218,21 @@ export function surfaces(world:World,renderer:T.WebGLRenderer|null){
     }
     materials[key]=m;
   }
+  // Aliases share one family texture cache, not a map per object. Their colors
+  // and scalar PBR values match the declared palette, including rain response.
+  if(loader)for(const p of world.pieces){
+    const alias=estateSurfaceKey(p),key=p.material,spec=world.palette[key];
+    if(alias===key||materials[alias]||!spec)continue;
+    const alpha=spec.opacity??1;
+    const material=new T.MeshStandardMaterial({name:alias,color:spec.color,roughness:spec.roughness??.7,
+      metalness:spec.metalness??0,emissive:spec.emissive??'#000000',opacity:alpha,transparent:alpha<1,depthWrite:alpha>=1});
+    material.normalScale.setScalar(estatePbrAmplitude[key]);
+    if(!estatePbr.bind(material,key)){material.dispose();continue;}
+    managed.add(material);materials[alias]=material;
+    if(key==='asphalt')film.push({material,rough:material.roughness,tint:material.color.clone()});
+  }
   const volume=lightField(world,materials);
-  return {materials,ready:Promise.all(promises).then(()=>{}),
+  return {materials,ready:Promise.all([...promises,estatePbr.ready()]).then(()=>{}),
     update(wet:number,states?:Record<string,ObjectState>){
       for(const {material,rough,tint} of film){
         material.roughness=rough*(1-.59*wet);
@@ -151,6 +244,6 @@ export function surfaces(world:World,renderer:T.WebGLRenderer|null){
         material.emissiveIntensity=Math.min(1,Math.max(value,0))*1.72;
       }
     },
-    dispose(){volume.dispose();for(const m of Object.values(materials))m.dispose();for(const t of textures.values())t.dispose();}
+    dispose(){estatePbr.dispose();managed.clear();estateSurfaceControllers.delete(materials);volume.dispose();for(const m of Object.values(materials))m.dispose();for(const t of textures.values())t.dispose();}
   };
 }

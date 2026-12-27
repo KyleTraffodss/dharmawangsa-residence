@@ -65,7 +65,7 @@ export class Walker {
         const p:V3=[pos[0]+ring*Math.sin(a),pos[1],pos[2]+ring*Math.cos(a)];
         if(!this.within(p[0],p[2]))continue;
         const wet=this.scene.inPool(p[0],p[2]);
-        const ground=this.scene.support(p);
+        const ground=this.scene.support(p,RADIUS,undefined,STEP,true);
         if(!wet&&Math.abs(ground.y-p[1])>1.1)continue;
         p[1]=wet?this.scene.waterFloor(p[0],p[2]):ground.y;
         if(!this.scene.blocked(p,wet?1.35:HEIGHT))return p;
@@ -74,11 +74,11 @@ export class Walker {
   }
   warp(position:V3,yaw=this.player.yaw,pitch=0,radius=1.45):boolean{
     const foot=this.safe(position,radius); if(!foot)return false;
-    const wet=this.scene.inPool(foot[0],foot[2]);
+    const pool=this.scene.poolAt(foot[0],foot[2]),wet=pool!==undefined;
     this.stop();this.seat=null;this.returnTo=undefined;
     this.height=wet?1.35:HEIGHT;
     Object.assign(this.player,{position:foot,yaw:wrapped(finite(yaw)),pitch:limitPitch(finite(pitch)),mode:wet?'swim':'walk',underwater:false,grounded:!wet});
-    this.eye=[foot[0],wet?Math.max(foot[1]+EYE,this.scene.world.pool!.surface+.23):foot[1]+EYE,foot[2]];
+    this.eye=[foot[0],wet?Math.max(foot[1]+EYE,pool!.surface+.23):foot[1]+EYE,foot[2]];
     return true;
   }
   sit(e:Entity,lie=false){
@@ -117,7 +117,7 @@ export class Walker {
     if(Math.abs(dx)<.004)dx=0;
     if(Math.abs(dz)<.004)dz=0;
     this.velocity[0]=dx;this.velocity[2]=dz;
-    const oldX=pos[0],oldZ=pos[2],originalFoot=pos[1];
+    const oldX=pos[0],oldZ=pos[2],originalFoot=pos[1],startingPool=this.scene.poolAt(pos[0],pos[2]);
     const near=this.scene.around(oldX,oldZ,RADIUS+.16);
     if(!wasWet&&input.jump&&!this.jumpHeld&&p.grounded&&!crouch){
       this.velocity[1]=3.95;p.grounded=false;
@@ -128,12 +128,13 @@ export class Walker {
       if(!displacement)continue;
       const trial:V3=[...pos];trial[ax]+=displacement;
       if(!this.within(trial[0],trial[2]))continue;
-      const wet=this.scene.inPool(trial[0],trial[2]);
-      const entered=wet&&!wasWet&&pos[1]<.1;
+      const pool=this.scene.poolAt(trial[0],trial[2]),wet=pool!==undefined;
+      const previousPool=this.scene.poolAt(pos[0],pos[2]);
+      const entered=pool!==undefined&&!wasWet&&pos[1]<pool.exit[1]+.1;
       const climb=!wet&&wasWet;
-      const y=this.scene.support(trial,RADIUS,near,p.grounded?STEP:.004).y;
+      const y=this.scene.support(trial,RADIUS,near,p.grounded?STEP:.004,true).y;
       if(wet&&(entered||wasWet))trial[1]=this.scene.waterFloor(trial[0],trial[2]);
-      else if(climb)trial[1]=0;
+      else if(climb)trial[1]=(previousPool??startingPool)?.exit[1]??0;
       else if(p.grounded&&Math.abs(y-pos[1])<=STEP+.005)trial[1]=y;
       const h=wet?1.35:climb?HEIGHT:this.height;
       if(this.scene.blocked(trial,h,RADIUS,near)){
@@ -141,17 +142,18 @@ export class Walker {
       }
       pos[ax]=trial[ax];pos[1]=trial[1];
     }
-    const wet=this.scene.inPool(pos[0],pos[2])&&(wasWet||pos[1]<.09);
+    const currentPool=this.scene.poolAt(pos[0],pos[2]);
+    const wet=currentPool!==undefined&&(wasWet||pos[1]<currentPool.exit[1]+.09);
     // An uphill sprint can lift the floor ~43 mm per tick, faster than a
     // jumper near the apex. Include this horizontal sweep when reacquiring
     // support even while vertical velocity remains slightly positive.
     const ramp=this.scene.stairAt(pos[0],pos[2]);
     const contactRise=ramp!==undefined?.075:.003;
-    const support=this.scene.support(pos,RADIUS,near,p.grounded?STEP:contactRise);
+    const support=this.scene.support(pos,RADIUS,near,p.grounded?STEP:contactRise,true);
     const walked=Math.hypot(pos[0]-oldX,pos[2]-oldZ);
     let cameraY:number;
     if(wet){
-      const pool=this.scene.world.pool!;
+      const pool=currentPool!;
       this.velocity[1]=0;this.height=1.35;
       pos[1]=this.scene.waterFloor(pos[0],pos[2]);p.mode='swim';p.grounded=false;
       this.dive=smoothing(this.dive,input.crouch?1:0,input.jump?10:5,dt);
@@ -177,7 +179,7 @@ export class Walker {
     const jump=!wet&&(!p.grounded||!wasGrounded)&&Math.abs(originalFoot-pos[1])<.38;
     this.eye[1]=settings.reducedMotion||jump?cameraY:smoothing(this.eye[1],cameraY,16,dt);
     this.eye[1]=Math.min(this.eye[1],pos[1]+this.height+.30);
-    p.underwater=!!(wet&&this.eye[1]<this.scene.world.pool!.surface-.015);
+    p.underwater=!!(wet&&this.eye[1]<currentPool!.surface-.015);
     if(wet||p.grounded){
       this.driven+=walked;
       const stride=wet?.94:crouch?.49:input.run?.96:.72;

@@ -1,4 +1,9 @@
 import type { World } from '../contract.ts';
+import { buildEstate } from './estate.ts';
+import { buildEstateHomes } from './estate-homes/index.ts';
+import { buildEstateFacilities } from './facilities/index.ts';
+import { buildEstateDetails } from './estate-details/index.ts';
+import { buildEstateGreenCollision } from './estate-green-layout.ts';
 import { buildArchitecture } from './architecture.ts';
 import { buildInterior } from '../art/interior.ts';
 import { buildLandscape } from '../art/visuals.ts';
@@ -16,6 +21,6 @@ export function buildWorld(): World {
       soil:{color:'#635340',roughness:.95}
     }
   };
-  buildArchitecture(world); buildInterior(world); buildLandscape(world);
+  buildArchitecture(world); world.pools=world.pool?[world.pool]:[]; buildInterior(world); buildLandscape(world); buildEstate(world); buildEstateHomes(world); buildEstateFacilities(world); buildEstateDetails(world); buildEstateGreenCollision(world);
   return world;
 }
