@@ -18,6 +18,7 @@ export function mountUI(host:HTMLElement,cb:UICallbacks){
   let v:UIView,previous:UIView['mode']|undefined,previousPanel:UIView['panel'];
   let sub:Panel='home',backTo:Panel='home',lastButton='',restoreFocus='',lastSave=false;
   let modal:HTMLElement|undefined,phaseNode:HTMLElement|undefined;
+  let photoCapture:HTMLButtonElement|undefined;
   let confirmation:{question:string;description:string;accept:string;action:()=>void}|null=null;
 
   function show(panel:Panel){
@@ -115,7 +116,7 @@ export function mountUI(host:HTMLElement,cb:UICallbacks){
       case 'map':label='Denah rumah';floorMap(body,v);break;
       case 'weather':label='Waktu dan cuaca';weatherPanel(body,foot,v,cb,back);break;
       case 'settings': label='Pengaturan';settingsPanel(body,foot,v,cb,back);break;
-      case 'controls':label='Kontrol';binds.controls(body,!!v.touch,!!cb.creative);break;
+      case 'controls':label='Kontrol';binds.controls(body,!!v.touch,!!cb.creative,!!cb.capture);break;
       case 'credits':
         label='Kredit';
         body.append(el('h3','','Dharmawangsa Residence'),el('p','d-note','Rumah modern tropis berdasarkan dua papan desain dari pemilik proyek. Tata ruang disesuaikan untuk dijelajahi.'),
@@ -129,7 +130,7 @@ export function mountUI(host:HTMLElement,cb:UICallbacks){
     return pane;
   }
   function redraw(){
-    shell.replaceChildren();shell.hidden=v.mode==='play';modal=undefined;phaseNode=undefined;
+    shell.replaceChildren();shell.hidden=v.mode==='play';modal=undefined;phaseNode=undefined;photoCapture=undefined;
     shell.className='d-shell is-'+v.mode+(sub!=='home'?' has-panel panel-'+sub:'');
     if(shell.hidden)return;
     if(v.mode==='loading'||v.mode==='error'){
@@ -142,7 +143,13 @@ export function mountUI(host:HTMLElement,cb:UICallbacks){
     if(v.mode==='photo'){
       const photo=el('div','d-photo-bar');
       photo.append(button('Kembali bermain',cb.resume,'d-row','close'));
-      if(cb.capture)photo.append(button('Simpan foto',cb.capture,'d-primary','photo'));
+      if(cb.capture){
+        photoCapture=button('Ambil foto (PNG)',cb.capture,'d-primary','photo');
+        photoCapture.setAttribute('aria-keyshortcuts','F8');
+        photoCapture.title='Unduh gambar kamera tanpa HUD (F8)';
+        if(!v.touch)photoCapture.append(el('kbd','','F8'));
+        photo.append(photoCapture);
+      }
       shell.append(photo);return;
     }
     modal=sub==='home'?mainMenu(v.mode==='pause'):drawPanel();
@@ -169,6 +176,14 @@ export function mountUI(host:HTMLElement,cb:UICallbacks){
     if(phaseNode&&v.phase&&v.phase!==phaseNode.textContent)phaseNode.textContent=v.phase;
     if(notice.textContent!==(v.message??'')){
       notice.textContent=v.message??'';notice.hidden=!v.message;
+    }
+    if(photoCapture){
+      const busy=!!v.captureBusy;
+      const label=busy?'Mengambil foto...':'Ambil foto (PNG)';
+      const text=photoCapture.querySelector('span');
+      if(text&&text.textContent!==label)text.textContent=label;
+      if(photoCapture.disabled!==busy)photoCapture.disabled=busy;
+      if(photoCapture.getAttribute('aria-busy')!==String(busy))photoCapture.setAttribute('aria-busy',String(busy));
     }
     hud.update(v);
   }

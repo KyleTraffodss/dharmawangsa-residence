@@ -5,6 +5,7 @@ export interface UIView {
   settings:Settings;
   environment:Environment;
   message?:string;
+  captureBusy?:boolean;
   phase?:string;
   hasSave?:boolean;
   creativeRecovery?:boolean;

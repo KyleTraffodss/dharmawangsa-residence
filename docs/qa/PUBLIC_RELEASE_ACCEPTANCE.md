@@ -19,3 +19,9 @@ FPS berkendara pada build produksi, uji motor fisik, serta foto pembanding dua a
 ## Menjalankan
 
 Dari root proyek, gunakan `npm ci`, `npm run build`, lalu `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Buka `http://127.0.0.1:4173/`. VSync mengikuti peramban. Sajikan hanya `dist/` untuk hosting produksi; jangan sertakan bahan kerja atau catatan QA mentah.
+
+## Pembaruan Snapshot PNG
+
+- Typecheck: exit 0. Tes terarah: 31/31 lulus; suite penuh **184/184 lulus** (tanpa gagal, skip, cancel atau todo), exit 0. Build produksi: 100 modul, 5,21 detik, exit 0.
+- Unduhan PNG fisik pada peramban Intel UHD D3D11 terverifikasi untuk F8 saat bermain dan tombol Ambil foto (PNG) dalam Mode Foto. Kedua file PNG RGB berukuran 823×407 cocok dengan kanvas, berisi variasi warna adegan, dan posisi pemain, kamera, mode serta pointer lock tetap stabil. Tidak ada pengukuran FPS baru.
+- Lihat [panduan screenshot](SNAPSHOT_USAGE.md) untuk cara menggunakan fitur ini. Bukti mentah pengujian tetap tidak disertakan.

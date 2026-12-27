@@ -102,7 +102,8 @@
 .d-legend{margin:0;padding-left:1.75em;line-height:1.85}
 .d-here{color:var(--brass);font-weight:650}
 .d-shell.is-photo{background:none;pointer-events:none;justify-content:flex-end;padding-left:var(--left)}
-.d-photo-bar{margin-inline:auto;display:flex;gap:.7em;align-items:center;background:var(--glass);padding:.42em;border-radius:3px}
+.d-photo-bar{margin-inline:auto;display:flex;flex-wrap:wrap;justify-content:center;gap:.7em;align-items:center;max-width:100%;background:var(--glass);padding:.42em;border-radius:3px}
+.d-ui .d-photo-bar kbd{color:inherit;background:transparent;border-color:currentColor}
 .d-hud,.d-touch,.d-look{position:absolute;inset:0}
 .d-touch,.d-look{touch-action:none;-webkit-touch-callout:none}
 .d-look{left:32%;pointer-events:auto}
@@ -119,6 +120,8 @@
 .d-room{padding-left:.8em;border-left:1px solid #f3eee26b;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
 .d-ui .d-pause{top:var(--top);right:var(--right);background:var(--glass);pointer-events:auto;min-width:44px;padding:0}
 .d-pause .d-icon{stroke-width:2.5}
+.d-ui .d-snapshot{position:absolute;top:var(--top);right:calc(var(--right) + 52px);background:var(--glass);pointer-events:auto;min-width:44px;padding:0}
+.d-ui .d-hud.has-snapshot .d-clock{max-width:calc(100% - var(--left) - var(--right) - 106px)}
 .d-ui .d-reticle{left:50%;top:50%;width:5px;height:5px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;box-shadow:0 0 0 1px #171812af,0 0 4px #151911a0}
 .d-reticle.is-active{width:11px;height:11px;background:#16181259;border:2px solid var(--ivory)}
 .d-prompt,.d-notice,.d-carry,.d-posture,.d-tutorial{

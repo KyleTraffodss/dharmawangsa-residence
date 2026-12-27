@@ -9,6 +9,7 @@ import { createAudio } from './ui/audio.ts';
 import type { UIView } from './ui/types.ts';
 import { createFrameProfile } from './game/frame-profile.ts';
 import { createFramePacer } from './game/frame-pacing.ts';
+import { downloadSnapshot } from './game/snapshot.ts';
 
 const host=document.querySelector<HTMLElement>('#world')!;
 const overlay=document.querySelector<HTMLElement>('#interface')!;
@@ -38,6 +39,7 @@ let creativeSave:Awaited<ReturnType<typeof store.read>>=null, noteUntil=0, touch
 let lastTarget='', selected=0, lastAutosave=0, pointerOwned=false, showHelp=true;
 let lastAudio=0, lastHud=0, anim=0, last=0,lastRender=0;
 let qaFrameMs=0;
+let snapshotGeneration=0,snapshotDisposed=false;
 const frameProfile=new URLSearchParams(location.search).get('perf')==='1'?createFrameProfile():undefined;
 let profileTickMs=0,profileWasValid=false;
 const framePacer=createFramePacer();
@@ -160,6 +162,30 @@ function download(name:string,blob:Blob){
   const href=URL.createObjectURL(blob),a=document.createElement('a');a.download=name;a.href=href;a.click();
   setTimeout(()=>URL.revokeObjectURL(href),4000);
 }
+function snapshotVisible(){
+  return !snapshotDisposed&&!document.hidden&&document.hasFocus()&&(view.mode==='play'||view.mode==='photo');
+}
+async function capturePhoto(){
+  const source=display,session=game,generation=snapshotGeneration;
+  if(!source||!session||view.captureBusy||!snapshotVisible())return;
+  const current=()=>snapshotVisible()&&source===display&&session===game&&generation===snapshotGeneration;
+  view.captureBusy=true;paintUI();
+  let message:string|undefined;
+  try{
+    // The renderer encodes its freshly drawn camera frame, without the HTML HUD.
+    const blob=await source.captureSnapshot();
+    if(!current())return;
+    const filename=downloadSnapshot(blob);
+    message='Foto siap diunduh: '+filename;
+  }catch{
+    if(current())message='Foto belum bisa diunduh. Coba lagi.';
+  }finally{
+    view.captureBusy=false;
+    if(!snapshotDisposed){
+      if(message)toast(message);else paintUI();
+    }
+  }
+}
 function stageCreative(session:ReturnType<typeof makeGame>){
   // The first room offers a clear, unobstructed upholstered bench, not a
   // street gate the player cannot edit. Continue returns to the saved view.
@@ -236,7 +262,7 @@ const ui=mountUI(overlay,{
     game=normalGame;view.message=undefined;paintUI();
   },
   photo(){if(view.mode==='photo'){pause();return;}view.mode='photo';view.panel=undefined;clearInput();releasePointer();paintUI();},
-  capture(){if(!display)return;const data=display.screenshot();const b=atob(data.split(',')[1]??'');download('Dharmawangsa.png',new Blob([Uint8Array.from(b,c=>c.charCodeAt(0))],{type:'image/png'}));},
+  capture:()=>void capturePhoto(),
   exportSave(){if(game)download(game.creative?'dharmawangsa-kreatif.json':'dharmawangsa-simpanan.json',new Blob([store.export(game.snapshot())],{type:'application/json'}));},
   importSave(file){if(file.size>640_000){toast('Berkas simpanan terlalu besar.');return;}
     const source=game;void file.text().then(text=>{
@@ -257,6 +283,12 @@ function onKey(ev:KeyboardEvent){
     ev.preventDefault();if(!ev.repeat)contextAct(ev.code==='KeyY'||ev.shiftKey?'redo':'undo');return;
   }
   if(ev.altKey||ev.ctrlKey||ev.metaKey)return;
+  // F8 is outside the remappable movement/action keys.
+  if(ev.code==='F8'&&!ev.shiftKey){
+    if(ev.isComposing||ev.defaultPrevented||!snapshotVisible())return;
+    if((ev.target instanceof HTMLInputElement)||(ev.target instanceof HTMLSelectElement)||(ev.target instanceof HTMLTextAreaElement)||(ev.target instanceof HTMLElement&&ev.target.isContentEditable))return;
+    ev.preventDefault();if(!ev.repeat)void capturePhoto();return;
+  }
   if(view.mode!=='play')return;
   if((ev.target instanceof HTMLInputElement)||(ev.target instanceof HTMLSelectElement)||(ev.target instanceof HTMLTextAreaElement))return;
   const code=ui.mapKey?.(ev.code)??ev.code;
@@ -266,8 +298,8 @@ function onKey(ev:KeyboardEvent){
   keyboard.set(ev.code,code);keyboardAction(code,true);
 }
 window.addEventListener('keydown',onKey);window.addEventListener('keyup',onKey);
-window.addEventListener('blur',()=>{if(view.mode==='play')pause();else clearInput();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&view.mode==='play')pause();});
+window.addEventListener('blur',()=>{snapshotGeneration++;if(view.mode==='play')pause();else clearInput();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){snapshotGeneration++;if(view.mode==='play')pause();}});
 document.addEventListener('pointerlockchange',()=>{
   const was=pointerOwned;pointerOwned=document.pointerLockElement===display?.canvas;
   if(was&&!pointerOwned&&view.mode==='play')pause();else paintUI();
@@ -280,7 +312,7 @@ host.addEventListener('wheel',ev=>{
   if(game.actions.length<2)return;
   ev.preventDefault();cycle(Math.sign(ev.deltaY));
 },{passive:false});
-window.addEventListener('pagehide',()=>{if(view.mode==='play')void flush();});
+window.addEventListener('pagehide',()=>{snapshotGeneration++;if(view.mode==='play')void flush();});
 const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b));
 const lim=(n:number)=>Math.max(-1,Math.min(1,n));
 let wasBraking=false;
@@ -386,4 +418,4 @@ if(import.meta.env.DEV && new URLSearchParams(location.search).get('qa')==='esta
   });
 }
 void launch();
-if(import.meta.hot)import.meta.hot.dispose(()=>{cancelAnimationFrame(anim);audio.dispose();normalGame?.dispose();creativeGame?.dispose();display?.dispose();ui.dispose?.();});
+if(import.meta.hot)import.meta.hot.dispose(()=>{snapshotDisposed=true;snapshotGeneration++;cancelAnimationFrame(anim);audio.dispose();normalGame?.dispose();creativeGame?.dispose();display?.dispose();ui.dispose?.();});

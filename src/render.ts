@@ -206,14 +206,68 @@ export function assembleResidence(scene:T.Scene,world:World,materials:Record<str
 }
 
 
+/** A one-shot frame capture, not a persistent WebGL drawing buffer. Encoding
+ * starts inside the render call while the presented pixels still exist. */
+export const SNAPSHOT_TIMEOUT_MS=8000;
+export function createSnapshotCapture(canvas:HTMLCanvasElement){
+  type Request={resolve:(blob:Blob)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>;started:boolean};
+  let pending:Request|undefined,closed=false;
+  function settle(request:Request,blob:Blob|null,error?:Error){
+    if(pending!==request)return;
+    pending=undefined;clearTimeout(request.timer);
+    if(error)request.reject(error);
+    else if(!blob||blob.size===0||blob.type.toLowerCase()!=='image/png')request.reject(new Error('Foto PNG tidak berhasil dibuat.'));
+    else request.resolve(blob);
+  }
+  function cancel(reason:string){
+    if(pending)settle(pending,null,new Error(reason));
+  }
+  return {
+    get needsFrame(){return !!pending&&!pending.started;},
+    request():Promise<Blob>{
+      if(closed)return Promise.reject(new Error('Kamera sudah ditutup.'));
+      if(pending)return Promise.reject(new Error('Foto sebelumnya masih diproses.'));
+      return new Promise<Blob>((resolve,reject)=>{
+        const request:Request={resolve,reject,started:false,timer:setTimeout(()=>{
+          settle(request,null,new Error('Waktu tunggu foto habis.'));
+        },SNAPSHOT_TIMEOUT_MS)};
+        pending=request;
+      });
+    },
+    rendered(){
+      const request=pending;if(!request||request.started)return;
+      request.started=true;
+      if(!canvas.width||!canvas.height){settle(request,null,new Error('Kamera belum siap.'));return;}
+      try{canvas.toBlob(blob=>settle(request,blob),'image/png');}
+      catch(error){settle(request,null,error instanceof Error?error:new Error('Foto PNG tidak berhasil dibuat.'));}
+    },
+    cancel,
+    dispose(){closed=true;cancel('Kamera sudah ditutup.');}
+  };
+}
+
+/** Compatibility renderer can throttle its drawing; force just the requested
+ * capture frame so encoding also starts immediately after its software render. */
+function createSnapshotFallback(host:HTMLElement,world:World,resolve:Resolver){
+  const fallback=createCanvasFallback(host,world,resolve);
+  const snapshot=createSnapshotCapture(fallback.canvas);
+  return {...fallback,
+    render(f:ViewFrame,force=false,photo=false){
+      try{fallback.render(f,force||snapshot.needsFrame,photo);snapshot.rendered();}
+      catch(error){snapshot.cancel('Frame foto gagal digambar.');throw error;}
+    },
+    captureSnapshot:()=>snapshot.request(),
+    dispose(){snapshot.dispose();fallback.dispose();}
+  };
+}
 export function createView(host:HTMLElement,world:World,initialSettings?:Settings) {
   const {resolve,dynamic}=dynamicResolver(world);
   let renderer:T.WebGLRenderer;
   const canvas=document.createElement('canvas');
   const initialAA=initialSettings?activeGraphics(initialSettings)?.antialias??true:true;
   const graphics=canvas.getContext('webgl2',{alpha:false,antialias:initialAA,powerPreference:'high-performance',preserveDrawingBuffer:false});
-  if(!graphics)return createCanvasFallback(host,world,resolve);
-  try {renderer=new T.WebGLRenderer({canvas,context:graphics});}catch{return createCanvasFallback(host,world,resolve);}
+  if(!graphics)return createSnapshotFallback(host,world,resolve);
+  try {renderer=new T.WebGLRenderer({canvas,context:graphics});}catch{return createSnapshotFallback(host,world,resolve);}
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   host.append(renderer.domElement);
@@ -226,11 +280,18 @@ export function createView(host:HTMLElement,world:World,initialSettings?:Setting
   const lod=createEstateLOD(scene,world,materials,batches.details);
   const lowBudget=new LowRenderBudget();
   const perfSearch=globalThis.location?.search; const fixedLowScale=perfSearch?parsePerfScale(perfSearch):undefined;
-  let quality='',budgetKey='',visualKey='',width=0,height=0,last:ViewFrame|undefined,appliedPixelRatio:number|undefined; let lost=false; let alternative:ReturnType<typeof createCanvasFallback>|undefined;
-  canvas.addEventListener('webglcontextlost',ev=>{ev.preventDefault();lost=true;canvas.hidden=true;alternative=createCanvasFallback(host,world,resolve);if(last)alternative.render(last);});
-  canvas.addEventListener('webglcontextrestored',()=>{alternative?.dispose();alternative=undefined;lost=false;canvas.hidden=false;quality='';budgetKey='';visualKey='';appliedPixelRatio=undefined;});
+  let quality='',budgetKey='',visualKey='',width=0,height=0,last:ViewFrame|undefined,appliedPixelRatio:number|undefined;
+  let lost=false,disposed=false;let alternative:ReturnType<typeof createSnapshotFallback>|undefined;
+  const snapshot=createSnapshotCapture(canvas);
+  canvas.addEventListener('webglcontextlost',ev=>{
+    if(disposed)return;ev.preventDefault();snapshot.cancel('Konteks grafis terputus. Coba lagi setelah kamera siap.');
+    lost=true;canvas.hidden=true;alternative?.dispose();alternative=createSnapshotFallback(host,world,resolve);if(last)alternative.render(last);
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    if(disposed)return;alternative?.dispose();alternative=undefined;lost=false;canvas.hidden=false;quality='';budgetKey='';visualKey='';appliedPixelRatio=undefined;
+  });
   function render(f:ViewFrame){
-    last=f;if(lost){alternative?.render(f);return;}
+    if(disposed)return;last=f;if(lost){alternative?.render(f);return;}
     const requested=f.settings.quality==='auto'?(matchMedia('(pointer: coarse)').matches?'low':'high'):f.settings.quality;
     const w=Math.max(1,host.clientWidth), h=Math.max(1,host.clientHeight);
     const overrides=activeGraphics(f.settings);
@@ -261,9 +322,13 @@ export function createView(host:HTMLElement,world:World,initialSettings?:Setting
     vehicleVisuals.update(f.vehicles??[],camera.position,requested,overrides?.lodDistance);
     visuals.update(f.environment,f.dt,camera,requested,f.objects,overrides);
     if(overrides?.viewDistance!==undefined&&scene.fog instanceof T.FogExp2&&scene.fog.density<.1)scene.fog.density*=presetDistance/camera.far;
-    renderer.render(scene,camera);
+    try{renderer.render(scene,camera);snapshot.rendered();}catch(error){snapshot.cancel('Frame foto gagal digambar.');throw error;}
   }
   return { ready:visuals.ready, get stats(){return { ...batches.stats, ...lod.stats, calls:renderer.info.render.calls, triangles:renderer.info.render.triangles, geometries:renderer.info.memory.geometries, renderScale:appliedPixelRatio??1, pixelWidth:canvas.width, pixelHeight:canvas.height, requestedQuality:quality, antialias:graphics.getContextAttributes?.()?.antialias??initialAA, viewDistance:camera.far, fixedLowScale:quality==='low'?(fixedLowScale??null):null };}, get mode(){return lost?'canvas':'webgl';},get canvas(){return alternative?.canvas??canvas;},render, screenshot(){
     if(alternative)return alternative.screenshot();if(last)render(last);return canvas.toDataURL('image/png');
-  }, dispose(){alternative?.dispose();lod.dispose();batches.dispose();vehicleVisuals.dispose();visuals.dispose?.();renderer.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});canvas.remove();} };
+  }, captureSnapshot():Promise<Blob>{
+    if(disposed)return Promise.reject(new Error('Kamera sudah ditutup.'));
+    if(lost)return alternative?alternative.captureSnapshot():Promise.reject(new Error('Kamera belum siap.'));
+    return snapshot.request();
+  }, dispose(){if(disposed)return;disposed=true;snapshot.dispose();alternative?.dispose();lod.dispose();batches.dispose();vehicleVisuals.dispose();visuals.dispose?.();renderer.dispose();scene.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});canvas.remove();} };
 }

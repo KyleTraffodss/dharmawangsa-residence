@@ -48,12 +48,14 @@ export function makeHUD(root:HTMLElement,cb:UICallbacks,key:(k:string)=>string){
   const hud=el('div','d-hud');root.append(hud);
   const reticle=el('div','d-reticle');reticle.setAttribute('aria-hidden','true');
   const pause=button('Jeda',cb.pause,'d-pause','pause',true);pause.title='Jeda (Esc)';
+  const snapshot=cb.capture?button('Ambil foto (PNG)',cb.capture,'d-snapshot','photo',true):undefined;
+  if(snapshot){snapshot.title='Ambil foto (PNG) - F8';snapshot.setAttribute('aria-keyshortcuts','F8');hud.classList.add('has-snapshot');}
   const status=el('div','d-clock');
   const prompt=el('div','d-prompt');prompt.setAttribute('aria-live','polite');prompt.setAttribute('aria-atomic','true');
   const carry=el('div','d-carry'),help=el('div','d-tutorial'),touch=el('div','d-touch');
   const mode=el('div','d-posture');
   const speed=el('div','d-vehicle-speed');speed.hidden=true;speed.setAttribute('aria-label','Kecepatan kendaraan');
-  hud.append(touch,reticle,pause,status,prompt,carry,help,mode,speed);
+  hud.append(touch,reticle,pause,...(snapshot?[snapshot]:[]),status,prompt,carry,help,mode,speed);
   let prev='',carried='',weather='',lastHelp='',lastMode='',isTouch=false,hiddenHelp=false;
   let cancel:(()=>void)|undefined;
   let editing=false;
@@ -119,6 +121,13 @@ export function makeHUD(root:HTMLElement,cb:UICallbacks,key:(k:string)=>string){
     const shown=v.mode==='play';
     if(!shown){if(!hud.hidden){reset();prev=carried=lastMode='';prompt.replaceChildren();carry.replaceChildren();}if(v.mode==='title')hiddenHelp=false;hud.hidden=true;return;}
     hud.hidden=false;
+    if(snapshot){
+      const busy=!!v.captureBusy;
+      const label=busy?'Mengambil foto...':'Ambil foto (PNG)';
+      if(snapshot.disabled!==busy)snapshot.disabled=busy;
+      if(snapshot.getAttribute('aria-busy')!==String(busy))snapshot.setAttribute('aria-busy',String(busy));
+      if(snapshot.getAttribute('aria-label')!==label){snapshot.setAttribute('aria-label',label);snapshot.title=busy?label:label+' - F8';}
+    }
     const mobile=v.touch??(v.settings.touch||matchMedia('(pointer:coarse)').matches);
     if(mobile!==isTouch){
       reset();cancel=undefined;touch.replaceChildren();isTouch=mobile;

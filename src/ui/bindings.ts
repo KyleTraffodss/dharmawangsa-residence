@@ -27,7 +27,7 @@ export function makeBindings(){
     if(!capture||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return false;
     e.preventDefault();e.stopImmediatePropagation();capture(e.code);return true;
   };
-  function controls(host:HTMLElement,touch:boolean,creative=false){
+  function controls(host:HTMLElement,touch:boolean,creative=false,screenshot=false){
     const desc=touch?'Geser tuas kiri untuk berjalan. Usap sisi kanan untuk melihat sekitar. Arahkan titik ke benda, lalu ketuk aksinya.':'Gerakkan tetikus atau gunakan tombol panah untuk melihat sekitar. Arahkan titik ke benda. Gulir roda tetikus atau tekan [ dan ] untuk memilih aksi.';
     host.append(el('p','d-note',desc));
     const editHint=el('p','d-note');
@@ -40,6 +40,7 @@ export function makeBindings(){
     };
     if(creative){refreshHint();host.append(editHint);}
     host.append(el('p','d-note',touch?'Ketuk jeda untuk membuka denah. Daftar di bawah berlaku jika memakai papan ketik.':'Esc membuka jeda. Tab membuka denah. H membunyikan klakson saat mengemudi (jika tidak dipetakan ke aksi lain). Pilih tombol di bawah untuk menggantinya.'));
+    if(screenshot)host.append(el('p','d-note',touch?'Ketuk ikon kamera untuk mengunduh foto PNG tanpa HUD.':'F8 atau ikon kamera mengambil foto PNG langsung tanpa HUD, saat bermain maupun di Mode foto.'));
     const live=el('div','d-feedback');live.setAttribute('role','status');
     const list=el('div','d-bindings');
     const persist=(label:string)=>{
